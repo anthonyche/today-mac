@@ -17,7 +17,7 @@ test:
 	.build/check
 	swiftc -parse-as-library -whole-module-optimization -emit-module -emit-object -module-name TodayCore \
 		-emit-module-path .build/checks/TodayCore.swiftmodule Sources/TodayCore/*.swift -o .build/checks/Core.o
-	swiftc -I .build/checks Sources/Today/Model.swift Sources/Today/CalendarWriter.swift scripts/CheckPreferences.swift .build/checks/Core.o -o .build/checks/preferences
+	swiftc -I .build/checks Sources/Today/Model.swift Sources/Today/PanelWindow.swift Sources/Today/CalendarWriter.swift scripts/CheckPreferences.swift .build/checks/Core.o -o .build/checks/preferences
 	.build/checks/preferences
 
 demo:

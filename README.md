@@ -12,10 +12,16 @@ I wanted a place to plan my day without scheduling every hour of it.
 > ☐ Finish the draft
 
 <p align="center">
-  <img src="docs/demo.gif" alt="Drag a task into the priority matrix, pick one for Now, then check it off. Also shows subtasks, Later, time zone conversion and an optional Zoom link in Calendar." width="640">
+  <img src="docs/demo.gif" alt="Drag a task into the priority matrix, pick one for Now, resize the panel and check off the task. Also shows subtasks, Later, time zone conversion and an optional Zoom link in Calendar." width="640">
 </p>
 
 *The demo uses a sample list and a simulated calendar.*
+
+## Keep your list in sight
+
+Press **⌥ Space** to open Today. Switch to your draft or inbox and the list stays in view. Press **⌥ Space** again to put it away, even while you're working in another app. For a quick peek that closes when you switch apps, turn off **Keep Open** in Preferences.
+
+Drag an edge or a corner to resize the panel around the center of your screen. Today remembers the size and fits it to the display under your pointer when you open it. Press **⌘0** to return to the original size.
 
 ## What needs your attention?
 
@@ -102,6 +108,7 @@ Leave a space before a trailing date or time. You can use `YYYY-MM-DD`, `today`,
 | Shortcut | Action |
 | --- | --- |
 | **⌥ Space** | Show or hide Today from any app. Change this in Preferences if another app uses it. |
+| **⌘+** · **⌘−** · **⌘0** | Enlarge the panel · shrink it · reset its size |
 | **⌘1** · **⌘2** | List · Matrix |
 | **⌘K** | Set or clear Now on a selected task for today |
 | **⌘N** · **Return** | Start a task · add it |
