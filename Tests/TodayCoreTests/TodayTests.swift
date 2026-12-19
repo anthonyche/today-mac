@@ -41,6 +41,67 @@ final class TodayTests: TestCase {
                 reference:ISO8601DateFormatter().date(from:reference)!)!
     }
 
+    func testInvitations() {
+        let zoom = "https://us02web.zoom.us/j/00000000000?pwd=abc%2Bdef%3D&from=invite"
+        let teams = "https://teams.microsoft.com/l/meetup-join/19%3ameeting_FAKE%40thread.v2/0?context=%7B%22Tid%22%3A%220%22%7D"
+        let meet = "https://meet.google.com/abc-defg-hij?authuser=0"
+        let result = MeetingText("Chat (\(zoom)) with Jo",note:"Private\n\(teams)\n\(meet)\n\(zoom)")
+        XCTAssertEqual(result.title,"Chat with Jo")
+        XCTAssertEqual(result.note,"Private")
+        XCTAssertEqual(result.links.map(\.provider),["Zoom","Teams","Google Meet"])
+        XCTAssertEqual(result.links.map { $0.url.absoluteString },[zoom,teams,meet])
+        XCTAssertEqual(MeetingText(zoom).title,"Zoom meeting")
+        XCTAssertEqual(MeetingText("会议：\(meet)。").links.first?.url.absoluteString,meet)
+        for link in ["https://zoom.us/my/sample", "https://zoom.us/wc/join/123456",
+                     "https://teams.live.com/meet/00000?p=123", "https://teams.microsoft.com/meet/00000?p=demo",
+                     "https://teams.cloud.microsoft/meet/000", "https://meet.google.com/lookup/example"] {
+            XCTAssertEqual(MeetingText("Invite <\(link)>").links.count,1)
+        }
+        for link in ["http://zoom.us/j/111","zoommtg://zoom.us/j/111","https://zoom.us.example.org/j/1",
+                     "https://notzoom.us/j/1","https://zoom.us@evil.example/j/1","https://evil.example@zoom.us/j/1",
+                     "https://zoom.us:777/j/1","https://meet.google.com/help",
+                     "https://teams.microsoft.com/downloads","https://example.org/?next=\(meet)",
+                     "https://zoom.us/j/1/../redirect","https://zoom.us/pricing"] {
+            XCTAssertTrue(MeetingText(link).links.isEmpty)
+            XCTAssertEqual(MeetingText(link).title,link)
+        }
+    }
+
+    func testMeetingCapture() throws {
+        let zoom = "https://zoom.us/j/00000000000?pwd=abc%2Bdef%3D"
+        let meet = "https://meet.google.com/abc-defg-hij"
+        for text in ["Review tomorrow at 3 pm UK time \(zoom)", "\(zoom) Review tomorrow 3pm UK time",
+                     "Review \(zoom) tomorrow UK time 3pm"] {
+            let value = ny(text)
+            XCTAssertNil(value.issue)
+            XCTAssertEqual(value.entry.meeting.title,"Review")
+            XCTAssertEqual(value.entry.meeting.links.first?.url.absoluteString,zoom)
+            XCTAssertEqual(value.day,"2026-12-20")
+            XCTAssertEqual(value.entry.time,"10:00")
+            let reopened = ny(value.datedText!,at:"2026-12-25T17:00:00Z")
+            XCTAssertEqual(reopened.moment,value.moment)
+            XCTAssertEqual(reopened.entry.meeting.links,value.entry.meeting.links)
+        }
+        XCTAssertEqual(ny("Review tomorrow 3pm \(zoom)").entry.time,"15:00")
+        XCTAssertEqual(ny("Review tomorrow \(meet)").day,"2026-12-20")
+        XCTAssertEqual(ny("Review later \(meet)").day,Day.later)
+        XCTAssertNil(ny("Review \(meet)").moment)
+        XCTAssertEqual(ny("3pm \(zoom)").entry.meeting.title,"Zoom meeting")
+        XCTAssertEqual(ny("3pm \(zoom)").entry.time,"15:00")
+        XCTAssertEqual(ny("Review 3pm https://example.org/doc").entry.time,"15:00")
+        XCTAssertNil(ny("\\Review tomorrow 3pm \(zoom)").moment)
+        let item = Entry("Review \(zoom)",time:"15:00",note:"Notes \(meet)",done:true,
+                         subtasks:[Subtask("Call at 3pm \(zoom)")])
+        let md = Markdown.encode([item],day:now)
+        let restored = try Markdown.decode(md,day:now)
+        XCTAssertEqual(Markdown.encode(restored,day:now),md)
+        XCTAssertEqual(restored[0].meeting.links.count,2)
+        XCTAssertTrue(restored[0].subtasks[0].title.contains(zoom))
+        let report = Plan([now:restored]).report(ending:now)
+        XCTAssertFalse(report.contains("https://"))
+        XCTAssertTrue(report.contains("Notes") && report.contains("Call at 3pm"))
+    }
+
     func testZones() {
         for text in ["Call Jo UK time 3pm", "Call Jo at 3 pm UK time", "UK time 15:00 Call Jo",
                      "Call Jo 15:00 Europe/London","Call Jo 英国时间15:00","Call Jo London time 3:00pm"] {
