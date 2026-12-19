@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import ServiceManagement
 import SwiftUI
 import TodayCore
 
@@ -60,18 +61,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let model: Model
     private var monitor: Any?
     private var previous: NSRunningApplication?
+    private var switchingPolicy = false
+    private var startedAtLogin = false
+
+    private var loginEvent: Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent,
+              event.eventID == AEEventID(kAEOpenApplication) else { return false }
+        return event.paramDescriptor(forKeyword:AEKeyword(keyAEPropData))?.enumCodeValue
+            == OSType(keyAELaunchedAsLogInItem)
+            || event.paramDescriptor(forKeyword:AEKeyword(keyAELaunchedAsLogInItem)) != nil
+    }
 
     override init() {
         let root = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
             .appendingPathComponent("Today",isDirectory:true)
-        model = Model(book:Notebook(root))
+        model = Model(book:Notebook(root),loginItem:SMAppService.mainApp)
         super.init()
     }
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        startedAtLogin = loginEvent
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        startedAtLogin = startedAtLogin || loginEvent
+        model.applyDock = { [weak self] in self?.setDockVisible($0) ?? false }
+        if model.showInDock && !NSApp.setActivationPolicy(.regular) {
+            model.setDock(false)
+            model.flash("The Dock icon couldn’t be shown.")
+        }
         let bar = NSMenu()
         let root = NSMenuItem()
         let file = NSMenu()
+        file.addItem(withTitle:"Show Today",action:#selector(showFromMenu),keyEquivalent:"").target = self
+        file.addItem(withTitle:"Preferences…",action:#selector(preferences),keyEquivalent:",").target = self
+        file.addItem(.separator())
         file.addItem(withTitle:"Quit Today",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         root.submenu = file
         bar.addItem(root)
@@ -111,10 +135,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NotificationCenter.default.addObserver(self,selector:#selector(refresh),name:.NSCalendarDayChanged,object:nil)
         NotificationCenter.default.addObserver(self,selector:#selector(refresh),name:.NSSystemTimeZoneDidChange,object:nil)
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(refresh),name:NSWorkspace.didWakeNotification,object:nil)
-        show()
+        if !startedAtLogin || model.hotkeyError { show() }
+    }
+
+    private func setDockVisible(_ visible: Bool) -> Bool {
+        // AppKit can briefly deactivate the app when changing activation policy.
+        // Keep the same panel, status item and shortcut registration throughout.
+        let keepPanel = panel.isVisible && panel.isKeyWindow
+        switchingPolicy = keepPanel
+        guard NSApp.setActivationPolicy(visible ? .regular : .accessory) else {
+            switchingPolicy = false
+            return false
+        }
+        if keepPanel {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.switchingPolicy = false
+                guard self.panel.isVisible else { return }
+                NSApp.activate(ignoringOtherApps:true)
+                self.panel.makeKeyAndOrderFront(nil)
+            }
+        }
+        return true
     }
 
     @objc func refresh() { model.refresh() }
+    @objc func showFromMenu() { show() }
 
     @objc func statusClick() {
         if NSApp.currentEvent?.type == .rightMouseUp {
@@ -129,7 +175,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } else { toggle() }
     }
 
-    @objc func preferences() { model.mode = .settings; model.focus = nil; show() }
+    @objc func preferences() {
+        guard model.mode != .editor else {
+            show()
+            model.flash("Save or cancel the edit first.")
+            return
+        }
+        model.mode = .settings
+        model.focus = nil
+        show()
+    }
     @objc func openFolder() { model.openFolder() }
 
     func toggle() {
@@ -159,7 +214,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationDidResignActive(_ notification: Notification) {
-        if NSApp.modalWindow == nil { panel.orderOut(nil) }
+        if !switchingPolicy && NSApp.modalWindow == nil { panel.orderOut(nil) }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        if model.mode == .settings { model.refreshLogin() }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication,hasVisibleWindows flag: Bool) -> Bool {

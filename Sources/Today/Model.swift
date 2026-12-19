@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 import TodayCore
 
@@ -8,6 +9,14 @@ enum Shortcut: String, CaseIterable {
 
 enum Field: Hashable { case add, title, note, time, find }
 enum Mode { case list, find, editor, settings, report }
+
+protocol LoginItem {
+    var status: SMAppService.Status { get }
+    func register() throws
+    func unregister() throws
+}
+
+extension SMAppService: LoginItem {}
 
 final class Model: ObservableObject {
     @Published var plan = Plan()
@@ -26,19 +35,29 @@ final class Model: ObservableObject {
     @Published var hotkeyError = false
     @Published var shortcut: Shortcut
     @Published var autoCarry: Bool
+    @Published private(set) var showInDock: Bool
+    @Published private(set) var loginStatus: SMAppService.Status = .notRegistered
+    @Published private(set) var loginIssue = ""
     @Published var history: [Plan] = []
     @Published var scrollTarget: UUID?
     var register: ((Shortcut) -> Bool)?
+    var applyDock: ((Bool) -> Bool)?
     var hide: (() -> Void)?
     private let book: Notebook?
+    private let defaults: UserDefaults
+    private let loginItem: LoginItem?
     private var fade: DispatchWorkItem?
 
-    init(book: Notebook?, now: String = Day.key(Date())) {
+    init(book: Notebook?, now: String = Day.key(Date()), defaults: UserDefaults = .standard,
+         loginItem: LoginItem? = nil) {
         self.book = book
+        self.defaults = defaults
+        self.loginItem = loginItem
         today = now
         page = now
-        shortcut = Shortcut(rawValue: UserDefaults.standard.string(forKey:"globalKey") ?? "") ?? .optionSpace
-        autoCarry = UserDefaults.standard.bool(forKey:"autoCarry")
+        shortcut = Shortcut(rawValue: defaults.string(forKey:"globalKey") ?? "") ?? .optionSpace
+        autoCarry = defaults.bool(forKey:"autoCarry")
+        showInDock = defaults.bool(forKey:"showInDock")
     }
 
     var todayEntries: [Entry] { plan.pages[page, default:[]] }
@@ -109,15 +128,56 @@ final class Model: ObservableObject {
         if register?(key) == true {
             shortcut = key
             hotkeyError = false
-            UserDefaults.standard.set(key.rawValue, forKey:"globalKey")
+            defaults.set(key.rawValue, forKey:"globalKey")
         } else { flash("Shortcut in use. Try another.") }
     }
 
     func setAuto(_ yes: Bool) {
         autoCarry = yes
-        UserDefaults.standard.set(yes, forKey:"autoCarry")
+        defaults.set(yes, forKey:"autoCarry")
         if yes && !pending.isEmpty { carry(today) }
     }
+
+    func setDock(_ visible: Bool) {
+        guard applyDock?(visible) == true else {
+            flash("Couldn’t change the Dock icon. Try again.")
+            return
+        }
+        showInDock = visible
+        defaults.set(visible, forKey:"showInDock")
+    }
+
+    // macOS owns this setting. It can change outside Today at any time.
+    func refreshLogin() {
+        guard let loginItem else { return }
+        loginStatus = loginItem.status
+        loginIssue = ""
+    }
+
+    func setLogin(_ enabled: Bool) {
+        guard let loginItem else {
+            loginIssue = "Open the installed Today.app to change this setting."
+            return
+        }
+        refreshLogin()
+        if enabled && loginStatus == .requiresApproval {
+            openLoginSettings()
+            return
+        }
+        guard enabled != (loginStatus == .enabled) else { return }
+        do {
+            if enabled { try loginItem.register() }
+            else { try loginItem.unregister() }
+            refreshLogin()
+        } catch {
+            refreshLogin()
+            if enabled != (loginStatus == .enabled) && loginStatus != .requiresApproval {
+                loginIssue = "Couldn’t update the login item. " + error.localizedDescription
+            }
+        }
+    }
+
+    func openLoginSettings() { SMAppService.openSystemSettingsLoginItems() }
 
     func carry(_ target: String?) {
         if commit({ $0.carry(before:today,to:target) }) {

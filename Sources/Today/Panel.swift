@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 import TodayCore
 
@@ -347,26 +348,57 @@ struct Panel: View {
     }
 
     var settings: some View {
-        VStack(alignment:.leading,spacing:16) {
-            heading("Preferences")
-            Picker("Show or hide",selection:Binding(get:{m.shortcut},set:m.changeShortcut)) {
-                ForEach(Shortcut.allCases,id:\.self) { s in Text(s.rawValue).tag(s) }
+        VStack(alignment:.leading,spacing:12) {
+            heading("Preferences").padding(.bottom,-8)
+            ScrollView {
+                VStack(alignment:.leading,spacing:13) {
+                    HStack {
+                        Text("Global shortcut")
+                        Spacer()
+                        Picker("Global shortcut",selection:Binding(get:{m.shortcut},set:m.changeShortcut)) {
+                            ForEach(Shortcut.allCases,id:\.self) { s in Text(s.rawValue).tag(s) }
+                        }.labelsHidden().frame(width:145)
+                    }
+                    if m.hotkeyError { Text("Shortcut unavailable. Pick another one.").foregroundColor(Ink.orange) }
+                    Divider()
+                    preference("Open at Login",value:m.loginStatus == .enabled,update:m.setLogin)
+                    if m.loginStatus == .requiresApproval || !m.loginIssue.isEmpty {
+                        HStack {
+                            Text(m.loginStatus == .requiresApproval ? "Allow Today in System Settings." : m.loginIssue)
+                                .fixedSize(horizontal:false,vertical:true).foregroundColor(.secondary)
+                            Spacer()
+                            Button("Login Items…") { m.openLoginSettings() }
+                        }.font(.callout)
+                    }
+                    preference("Show in Dock",value:m.showInDock,update:m.setDock)
+                    Text("The sunrise stays in your menu bar either way.")
+                        .font(.callout).foregroundColor(.secondary).padding(.top,-7)
+                    Divider()
+                    preference("Automatically bring unfinished tasks to today",value:m.autoCarry,update:m.setAuto)
+                    Divider()
+                    Text("Shortcuts").font(.headline)
+                    Text("⌘E   Edit       ⌘R   Leave a note       ⌘F   Search\n⌘↑ / ↓   Reorder       ⌘L   Later       ⌘←   Today\n⌘⌫   Delete       ⌘Z   Undo       ← / →   Browse days")
+                        .lineSpacing(6).foregroundColor(.secondary)
+                    Text("Try “Read draft tomorrow 3pm” or “买咖啡 明天”. Times are labels. Start with \\ to keep the entire title.").fixedSize(horizontal:false,vertical:true)
+                }.padding(.vertical,3).padding(.trailing,4)
             }
-            if m.hotkeyError { Text("Shortcut unavailable. Pick another one.").foregroundColor(Ink.orange) }
-            Toggle("Automatically bring unfinished tasks to today",isOn:Binding(get:{m.autoCarry},set:m.setAuto))
             Divider()
-            Text("Shortcuts").font(.headline)
-            Text("⌘E   Edit       ⌘R   Leave a note       ⌘F   Search\n⌘↑ / ↓   Reorder       ⌘L   Later       ⌘←   Today\n⌘⌫   Delete       ⌘Z   Undo       ← / →   Browse days")
-                .lineSpacing(6).foregroundColor(.secondary)
-            Text("Try “Read draft tomorrow 3pm” or “买咖啡 明天”. Times are labels. Start with \\ to keep the entire title.").fixedSize(horizontal:false,vertical:true)
-            Spacer()
             HStack {
                 Button("Open Markdown folder") { m.openFolder() }
                 Button("Reload") { m.refresh() }
                 Spacer()
+                if let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String {
+                    Text("v" + version).font(.caption).foregroundColor(.secondary)
+                }
                 Button("Quit Today") { NSApp.terminate(nil) }
             }
-        }.padding(26)
+        }.padding(26).onAppear { m.refreshLogin() }
+    }
+
+    func preference(_ name:String, value:Bool, update:@escaping (Bool) -> Void) -> some View {
+        Toggle(isOn:Binding(get:{value},set:update)) {
+            Text(name).frame(maxWidth:.infinity,alignment:.leading)
+        }.toggleStyle(.switch).controlSize(.small)
     }
 
     var report: some View {
