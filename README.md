@@ -28,6 +28,20 @@ Check the task off and it appears in **Last 7 days**. When it's time to write a 
 
 For anything left over, you can bring it forward, tuck it into **Later**, or leave it on its original day. You can also turn on automatic carryover in Preferences.
 
+## A few steps, tucked away
+
+Select a task and press **⌘Return** or click **+** on its row. Type a subtask, press **Return**, and keep going. **Esc** closes the input. Click **1/3** to fold the list or open it again. Double-click a step to rename it, or use its menu to delete it.
+
+Steps travel with their task. You decide when the whole task is done.
+
+## When the time matters
+
+Type `Call Jo tomorrow UK time 3pm`. On a Mac in New York, the preview might show **15:00 London → 10:00 New York**. Today accounts for the date, including the weeks when only one country has changed its clocks. A call just after midnight in London can land on the previous day's list in New York.
+
+After saving a timed task, choose **Not now** to keep it on your list, or choose a duration and **Add to Calendar**. You can also open the task menu later.
+
+Today asks for Calendar access only when you confirm. It requests write-only access on macOS 14 and newer. macOS 13 uses the older Calendar permission. Today never reads existing events. Only the title and time go to your default calendar, which may sync with your calendar account. Notes and subtasks stay local. This creates a separate event. Changes or undo in Today leave that event alone.
+
 ## Getting started
 
 Download the [latest release](https://github.com/anthonyche/today-mac/releases/latest), unzip it, and drag **Today.app** to Applications. Open it once. Look for the sunrise in your menu bar. The app runs on macOS 13 or later, on Apple silicon and Intel.
@@ -51,7 +65,7 @@ Updating? Quit the running copy from the sunrise menu before replacing the app. 
 | `Try a new route later` | Files it in Later, without a date. |
 | `\Call Jo tomorrow` | Keeps the words exactly as typed after the backslash. |
 
-Leave a space before a trailing date or time. You can use `YYYY-MM-DD`, `today`, `tomorrow`, `next Friday` (or another weekday), `今天`, `明天`, `后天`, `later` or `以后`. A time is a label. It won't ring or reserve a calendar slot.
+Leave a space before a trailing date or time. You can use `YYYY-MM-DD`, `today`, `tomorrow`, `next Friday` (or another weekday), `今天`, `明天`, `后天`, `later` or `以后`. Use `3pm`, `3:30 pm` or `15:30`. With no zone, times are local. For another zone, put `UK time`, `ET`, `PT`, `UTC`, `北京时间` or an IANA name such as `Asia/Tokyo` next to the time. Relative dates refer to that zone. Today saves the converted local day and time in Markdown. If a clock change makes a time ambiguous, enter it in UTC.
 
 ## Keyboard
 
@@ -60,12 +74,13 @@ Leave a space before a trailing date or time. You can use `YYYY-MM-DD`, `today`,
 | **⌥ Space** | Show or hide Today from any app. Change this in Preferences if another app uses it. |
 | **⌘N** · **Return** | Start a task · add it |
 | **↑ ↓** · **Space** | Select a row · check or reopen |
+| **⌘Return** on a selected row | Add a subtask |
 | **⌘↑ ↓** | Reorder the selection |
 | **⌘R** · **⌘E** · **⌘Return** | Leave a note · edit · save |
 | **⌘→** · **⌘←** · **⌘L** | Next day · today · Later |
 | **← →** | Browse days when a row is selected |
 | **⌘⌫** · **⌘Z** | Delete · undo a list change |
-| **⌘F** · **⌘,** | Search titles, notes and dates · preferences |
+| **⌘F** · **⌘,** | Search tasks, subtasks, notes and dates · preferences |
 | **Esc** | Back or hide |
 
 Double-click a row to edit. The row menu has the same actions. Drag between rows or onto the day or Later heading.
@@ -79,11 +94,13 @@ Today works offline. Tasks live in `~/Library/Application Support/Today/` as pla
 
 - [ ] Finish the field notes
   > Start with the photos from the north trail.
+  - [x] Choose three photos
+  - [ ] Check the trail names
 - [x] Book train tickets
 - [ ] @14:30 Review the print proof
 ```
 
-Use `- [-]` for a dismissed task. Notes start with two spaces and `> `. These are task files, so keep other notes in separate documents. If you edit them elsewhere, reopen the panel or choose **Reload**. Today checks for conflicting edits before saving. A temporary journal helps finish interrupted moves.
+Indent subtasks by two spaces. Use `- [-]` for a dismissed task. Notes start with two spaces and `> `. These are task files, so keep other notes in separate documents. If you edit them elsewhere, reopen the panel or choose **Reload**. Today checks for conflicting edits before saving. A temporary journal helps finish interrupted moves.
 
 The app has no network client, accounts or analytics. Preferences stay in macOS defaults. Anyone with read access to the files can read the tasks. To back up your lists, copy the folder.
 
@@ -98,7 +115,7 @@ make install
 This builds a universal app and opens it from your user Applications folder. If there's already a copy there, quit the app and replace it manually with the one in `dist/`.
 
 - `make app` builds the app and a ZIP in `dist/`.
-- `make test` runs the storage and planning checks without Xcode.
+- `make test` checks the notebook, time zones, subtasks and Calendar consent with an in-memory calendar.
 - `make demo` renders the GIF with a sample notebook using the same SwiftUI panel. Run it in a Mac desktop session.
 
 [MIT license](LICENSE)
