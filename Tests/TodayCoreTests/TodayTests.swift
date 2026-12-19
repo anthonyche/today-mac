@@ -15,6 +15,71 @@ final class TodayTests: TestCase {
 
     func capture(_ s:String) -> Capture? { Capture(s,on:now,today:now) }
 
+    func testPriorityMetadata() throws {
+        let original = "- [ ] Write\n  > For Jo\n  - [x] Read"
+        XCTAssertEqual(try Markdown.decode(original,day:now).first?.markdown,original)
+        let rows = Quadrant.allCases.map { q -> Entry in
+            var e = Entry("Write",time:"11:15",note:"For Jo\nNext line",subtasks:[Subtask("Read",done:true)])
+            e.quadrant = q
+            return e
+        }
+        let db = Notebook(root)
+        var plan = try db.load()
+        plan.pages[now] = rows
+        plan.toggleNow(rows[0].id,today:now)
+        plan.toggleDone(rows[3].id)
+        plan.toggleDone(rows[1].id)
+        try db.save(plan)
+        let saved = try Notebook(root).load()
+        XCTAssertEqual(saved.pages[now]?.map(\.markdown),plan.pages[now]?.map(\.markdown))
+        XCTAssertEqual(saved.pages[now]?.compactMap(\.quadrant),Quadrant.allCases)
+        XCTAssertEqual(saved.pages[now]?.compactMap(\.completionOrder),[2,1])
+        XCTAssertTrue(saved.pages[now]![0].isNow)
+        XCTAssertFalse(saved.report(ending:now).contains("<!--"))
+        XCTAssertTrue(saved.report(ending:now).contains("For Jo"))
+    }
+
+    func testEditedPriorities() throws {
+        let text = "- [x] Read\n  <!-- today: q=important now -->\n- [ ] Write\n  <!-- today: done=3 -->"
+        let rows = try Markdown.decode(text,day:now)
+        XCTAssertFalse(rows[0].isNow)
+        XCTAssertEqual(rows[0].quadrant,.important)
+        XCTAssertNil(rows[1].completionOrder)
+        let nowLine = "- [ ] Draft\n  <!-- today: now -->"
+        XCTAssertThrowsError(try Markdown.decode(nowLine + "\n" + nowLine,day:now))
+        XCTAssertThrowsError(try Markdown.decode(nowLine + "\n  <!-- today: q=urgent -->",day:now))
+        for token in ["q=unknown","q=urgent q=neither","now now","done=0","done=-1","other"] {
+            XCTAssertThrowsError(try Markdown.decode("- [ ] A\n  <!-- today: \(token) -->",day:now))
+        }
+        let huge = "- [x] A\n  <!-- today: done=\(Int.max-1) -->\n- [ ] B"
+        var plan = Plan([now:try Markdown.decode(huge,day:now)])
+        plan.toggleDone(plan.pages[now]![1].id)
+        XCTAssertEqual(plan.pages[now]?.compactMap(\.completionOrder),[1,2])
+    }
+
+    func testFocusAcrossDates() {
+        var a = Entry("A")
+        a.quadrant = .urgent
+        let b = Entry("B"), c = Entry("C",done:true), later = Entry("D")
+        var plan = Plan([old:[a],now:[b,c],Day.later:[later]])
+        plan.toggleNow(a.id,today:old)
+        plan.carry(before:now,to:now)
+        XCTAssertFalse(plan.entry(a.id)!.isNow)
+        XCTAssertEqual(plan.entry(a.id)?.quadrant,.urgent)
+        plan.toggleNow(b.id,today:now)
+        plan.toggleNow(c.id,today:now)
+        plan.toggleNow(later.id,today:now)
+        XCTAssertTrue(plan.entry(b.id)!.isNow)
+        XCTAssertFalse(plan.entry(c.id)!.isNow)
+        XCTAssertFalse(plan.entry(later.id)!.isNow)
+        plan.toggleNow(a.id,today:now)
+        XCTAssertFalse(plan.entry(b.id)!.isNow)
+        XCTAssertTrue(plan.entry(a.id)!.isNow)
+        plan.move(a.id,to:Day.later)
+        XCTAssertFalse(plan.entry(a.id)!.isNow)
+        XCTAssertEqual(plan.entry(a.id)?.quadrant,.urgent)
+    }
+
     func testPlainCapture() {
         XCTAssertNil(capture("   "))
         XCTAssertEqual(capture("  Write a draft  ")?.entry.title,"Write a draft")
