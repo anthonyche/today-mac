@@ -71,6 +71,9 @@ public struct Capture {
     public private(set) var moment: Moment?
     public private(set) var preview: String?
     public private(set) var issue: String?
+    // A nested checklist stays on its parent's page. Freeze a relative date
+    // in the source zone so reopening it tomorrow won't shift the event.
+    public private(set) var datedText: String?
 
     private static let zones = [
         "uk":"Europe/London", "london":"Europe/London", "英国时间":"Europe/London", "伦敦时间":"Europe/London",
@@ -183,8 +186,11 @@ public struct Capture {
                     issue = "Choose one time zone for this task."
                     return
                 }
-                words = before + trailing
                 day = dateBefore ?? dateAfter ?? (page == today ? base : page)
+                if day != Day.later && (dateBefore != nil || dateAfter != nil || day != page) {
+                    datedText = (before + trailing + [day] + Array(words[range])).joined(separator:" ")
+                }
+                words = before + trailing
                 clock = Self.clock(lower[i])
             }
         }
