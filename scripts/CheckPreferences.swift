@@ -85,10 +85,53 @@ struct CheckPreferences {
         precondition(model.loginStatus == .enabled && model.loginIssue.isEmpty)
         print("PASS  Login error recovery")
 
+        checkRemoval(defaults)
         checkDrops(defaults)
         checkTasks(defaults)
         checkCalendar(defaults)
         checkStepCalendar(defaults)
+    }
+
+    static func checkRemoval(_ defaults: UserDefaults) {
+        let m = Model(book:nil,now:"2026-12-19",defaults:defaults)
+        let step = Subtask("Check the map",done:true)
+        let task = Entry("Travel",time:"15:00",note:"Keep this note",subtasks:[step])
+        let saved = Entry("Saved for later",done:true)
+        let original = Plan([m.today:[task],Day.later:[saved]])
+        m.plan = original
+        m.showLater = true
+        m.offerCalendar(task)
+        precondition(m.offer != nil)
+        m.remove(task.id)
+        precondition(m.todayEntries.isEmpty && m.offer == nil && m.canUndoRemoval && m.later == [saved])
+        m.undo()
+        precondition(!m.canUndoRemoval && m.plan == original)
+        m.showSteps(task.id)
+        m.changeStep(task.id,step.id,remove:true)
+        precondition(m.todayEntries.first?.subtasks == [] && m.canUndoRemoval)
+        m.undo()
+        precondition(m.plan == original && m.expanded.contains(task.id))
+        m.remove(saved.id)
+        precondition(m.later.isEmpty && m.canUndoRemoval)
+        m.undo()
+        precondition(m.plan == original)
+        print("PASS  Delete and restore a full task, its last subtask and a completed Later item")
+
+        m.beginStep(task.id)
+        m.stepText = "Unsaved text"
+        m.beginStep(task.id)
+        precondition(m.stepText == "Unsaved text")
+        m.cancelStep()
+        m.remove(saved.id)
+        m.toggle(task.id)
+        precondition(!m.canUndoRemoval && m.notice.isEmpty)
+        m.undo()
+        m.undo()
+        precondition(m.plan == original)
+        m.problem = "Simulated conflict"
+        m.remove(task.id)
+        precondition(m.plan == original && !m.canUndoRemoval)
+        print("PASS  Preserve drafts, clear stale Undo and respect notebook conflicts")
     }
 
     static func checkDrops(_ defaults: UserDefaults) {
