@@ -32,6 +32,14 @@ public enum Markdown {
                 items[j].note += sep + value
                 continue
             }
+            if line.hasPrefix("  - [") {
+                let mark = String(line.prefix(8)).lowercased()
+                let title = String(line.dropFirst(8))
+                guard !items.isEmpty, ["  - [ ] ", "  - [x] "].contains(mark),
+                      !title.trimmingCharacters(in:.whitespaces).isEmpty else { throw error }
+                items[items.count-1].subtasks.append(Subtask(title, done:mark == "  - [x] "))
+                continue
+            }
             let mark = String(line.prefix(6))
             guard ["- [ ] ", "- [x] ", "- [X] ", "- [-] "].contains(mark) else { throw error }
             var title = String(line.dropFirst(6))
@@ -132,6 +140,10 @@ public final class Notebook {
                 guard rows.allSatisfy({
                     !$0.title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty &&
                     !$0.title.contains(where:\.isNewline) && !$0.note.contains("\r") &&
+                    $0.subtasks.allSatisfy { step in
+                        !step.title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty &&
+                        !step.title.contains(where:\.isNewline)
+                    } &&
                     ($0.time == nil || Day.time($0.time!) == $0.time) && !($0.done && $0.parked)
                 }) else { throw NotebookError.invalid }
                 let bytes = Data(Markdown.encode(rows, day:key).utf8)

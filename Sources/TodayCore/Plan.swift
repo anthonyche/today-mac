@@ -46,6 +46,19 @@ public enum Day {
     }
 }
 
+public struct Subtask: Equatable, Identifiable {
+    public let id = UUID()
+    public var title: String
+    public var done: Bool
+
+    public init(_ title: String, done: Bool = false) {
+        self.title = title
+        self.done = done
+    }
+
+    public var markdown: String { "  - [\(done ? "x" : " ")] " + title }
+}
+
 public struct Entry: Equatable, Identifiable {
     public var id = UUID()
     public var title: String
@@ -53,14 +66,18 @@ public struct Entry: Equatable, Identifiable {
     public var note: String
     public var done: Bool
     public var parked: Bool
+    public var subtasks: [Subtask]
+    public var completedSteps: Int { subtasks.filter(\.done).count }
     public var open: Bool { !done && !parked }
 
-    public init(_ title: String, time: String? = nil, note: String = "", done: Bool = false, parked: Bool = false) {
+    public init(_ title: String, time: String? = nil, note: String = "", done: Bool = false, parked: Bool = false,
+                subtasks: [Subtask] = []) {
         self.title = title
         self.time = time
         self.note = note
         self.done = done
         self.parked = parked
+        self.subtasks = subtasks
     }
 
     public var markdown: String {
@@ -68,59 +85,7 @@ public struct Entry: Equatable, Identifiable {
         let prefix = time.map { "@\($0) " } ?? ""
         let text = title.hasPrefix("@") && prefix.isEmpty ? "@" + title : title
         let body = note.isEmpty ? "" : "\n" + note.components(separatedBy: "\n").map { "  > " + $0 }.joined(separator: "\n")
-        return "- [\(mark)] " + prefix + text + body
-    }
-}
-
-public struct Capture {
-    public let day: String
-    public let entry: Entry
-
-    // Only parse trailing, space-separated hints. Prefix with \ to keep a literal title.
-    public init?(_ raw: String, on day: String, today: String) {
-        let original = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !original.isEmpty, !original.contains(where: \.isNewline) else { return nil }
-        var words = original.split(whereSeparator: \.isWhitespace).map(String.init)
-        var destination = day
-        var clock: String?
-        if original.hasPrefix("\\") && original.count > 1 {
-            self.day = day
-            self.entry = Entry(String(original.dropFirst()))
-            return
-        }
-        if words.count > 1, let last = words.last?.lowercased() {
-            if let t = Day.time(last) {
-                clock = t
-            } else if last.hasSuffix("pm") || last.hasSuffix("am") {
-                let hour = String(last.dropLast(2))
-                if let t = Day.time(hour.contains(":") ? hour : hour + ":00"),
-                   let h = Int(t.prefix(2)), (1...12).contains(h) {
-                    clock = String(format: "%02d", h % 12 + (last.hasSuffix("pm") ? 12 : 0)) + t.dropFirst(2)
-                }
-            }
-            if clock != nil { words.removeLast() }
-        }
-        if words.count > 1, let last = words.last?.lowercased() {
-            let weekdays = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
-            let shifts = ["today":0, "今天":0, "tomorrow":1, "明天":1, "后天":2]
-            if let shift = shifts[last] {
-                destination = Day.offset(today, shift)
-                words.removeLast()
-            } else if last == "later" || last == "以后" {
-                destination = Day.later
-                words.removeLast()
-            } else if let idx = weekdays.firstIndex(of: last), words.count >= 3,
-                      words[words.count-2].lowercased() == "next", let d = Day.date(today) {
-                let distance = (idx + 1 - Day.calendar.component(.weekday, from: d) + 7) % 7
-                destination = Day.offset(today, distance == 0 ? 7 : distance)
-                words.removeLast(2)
-            } else if Day.date(last) != nil {
-                destination = last
-                words.removeLast()
-            }
-        }
-        self.day = destination
-        self.entry = Entry(words.joined(separator: " "), time: clock)
+        return (["- [\(mark)] " + prefix + text + body] + subtasks.map(\.markdown)).joined(separator:"\n")
     }
 }
 
@@ -176,7 +141,8 @@ public struct Plan: Equatable {
     public func search(_ query: String) -> [(String,Entry)] {
         pages.keys.sorted(by: >).flatMap { day in
             pages[day, default: []].filter {
-                query.isEmpty || ($0.title + " " + $0.note + " " + day).localizedCaseInsensitiveContains(query)
+                query.isEmpty || ($0.title + " " + $0.note + " " + day).localizedCaseInsensitiveContains(query) ||
+                $0.subtasks.contains { $0.title.localizedCaseInsensitiveContains(query) }
             }.map { (day, $0) }
         }
     }

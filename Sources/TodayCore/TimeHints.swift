@@ -1,0 +1,213 @@
+import Foundation
+
+public struct Moment: Equatable {
+    public let start: Date
+    public let zone: TimeZone
+    public let day: String
+    public let time: String
+    public let label: String
+
+    public enum Problem: LocalizedError {
+        case invalid, skipped, repeated
+        public var errorDescription: String? {
+            switch self {
+            case .invalid: return "Check the date and time."
+            case .skipped: return "The clocks jump over this time. Choose another time."
+            case .repeated: return "The clocks repeat this time. Specify the instant in UTC."
+            }
+        }
+    }
+
+    private static func calendar(_ zone: TimeZone) -> Calendar {
+        var cal = Calendar(identifier:.gregorian)
+        cal.timeZone = zone
+        return cal
+    }
+
+    static func dayKey(_ date: Date, in zone: TimeZone) -> String {
+        let c = calendar(zone).dateComponents([.year,.month,.day], from:date)
+        return String(format:"%04d-%02d-%02d",c.year!,c.month!,c.day!)
+    }
+
+    init(_ instant: Date, in zone: TimeZone) {
+        self.start = instant
+        self.zone = zone
+        self.day = Self.dayKey(instant,in:zone)
+        let cal = Self.calendar(zone)
+        let c = cal.dateComponents([.hour,.minute],from:instant)
+        time = String(format:"%02d:%02d",c.hour!,c.minute!)
+        let place = zone.identifier == "GMT" ? "UTC" :
+            String(zone.identifier.split(separator:"/").last ?? "").replacingOccurrences(of:"_",with:" ")
+        let f = DateFormatter()
+        f.locale = Locale(identifier:"en_US_POSIX")
+        f.calendar = cal
+        f.timeZone = zone
+        f.dateFormat = "MMM d"
+        label = "\(f.string(from:instant)) · \(time) \(place)"
+    }
+
+    // Try the offsets on either side of the requested civil date. A gap has
+    // no matching instant, and a fold has two. Never normalize either silently.
+    public static func resolve(day: String, time: String, in zone: TimeZone) throws -> Moment {
+        guard let date = Day.date(day), let t = Day.time(time) else { throw Problem.invalid }
+        var parts = Day.calendar.dateComponents([.year,.month,.day],from:date)
+        parts.hour = Int(t.prefix(2))
+        parts.minute = Int(t.suffix(2))
+        guard let wall = calendar(TimeZone(secondsFromGMT:0)!).date(from:parts) else { throw Problem.invalid }
+        let offsets = Set([-86400.0, 0, 86400.0].map { zone.secondsFromGMT(for:wall.addingTimeInterval($0)) })
+        let matches = offsets.compactMap { offset -> Date? in
+            let instant = wall.addingTimeInterval(-Double(offset))
+            return zone.secondsFromGMT(for:instant) == offset ? instant : nil
+        }
+        guard let instant = matches.first else { throw Problem.skipped }
+        guard matches.count == 1 else { throw Problem.repeated }
+        return Moment(instant,in:zone)
+    }
+}
+
+public struct Capture {
+    public private(set) var day: String
+    public private(set) var entry: Entry
+    public private(set) var moment: Moment?
+    public private(set) var preview: String?
+    public private(set) var issue: String?
+
+    private static let zones = [
+        "uk":"Europe/London", "london":"Europe/London", "英国时间":"Europe/London", "伦敦时间":"Europe/London",
+        "et":"America/New_York", "eastern":"America/New_York", "new york":"America/New_York", "美东时间":"America/New_York",
+        "pt":"America/Los_Angeles", "pacific":"America/Los_Angeles", "美西时间":"America/Los_Angeles",
+        "ct":"America/Chicago", "central":"America/Chicago", "mt":"America/Denver", "mountain":"America/Denver",
+        "beijing":"Asia/Shanghai", "北京时间":"Asia/Shanghai", "中国时间":"Asia/Shanghai", "china":"Asia/Shanghai",
+        "tokyo":"Asia/Tokyo", "japan":"Asia/Tokyo", "hong kong":"Asia/Hong_Kong", "singapore":"Asia/Singapore",
+        "utc":"GMT", "gmt":"GMT"
+    ]
+    private static let identifiers = Dictionary(uniqueKeysWithValues:TimeZone.knownTimeZoneIdentifiers.map { ($0.lowercased(),$0) })
+
+    private static func clock(_ word: String) -> String? {
+        if let t = Day.time(word) { return t }
+        guard word.hasSuffix("am") || word.hasSuffix("pm") else { return nil }
+        let hour = String(word.dropLast(2))
+        guard let t = Day.time(hour.contains(":") ? hour : hour + ":00"),
+              let h = Int(t.prefix(2)), (1...12).contains(h) else { return nil }
+        return String(format:"%02d",h % 12 + (word.hasSuffix("pm") ? 12 : 0)) + t.dropFirst(2)
+    }
+
+    private static func dateHint(_ words: inout [String], today: String, allowEmpty: Bool) -> String? {
+        guard let last = words.last?.lowercased(), allowEmpty || words.count > 1 else { return nil }
+        let weekdays = ["sunday","monday","tuesday","wednesday","thursday","friday","saturday"]
+        let shifts = ["today":0, "今天":0, "tomorrow":1, "明天":1, "后天":2]
+        var destination: String
+        if let shift = shifts[last] { destination = Day.offset(today,shift) }
+        else if last == "later" || last == "以后" { destination = Day.later }
+        else if let idx = weekdays.firstIndex(of:last), words.count >= (allowEmpty ? 2 : 3),
+                words[words.count-2].lowercased() == "next", let d = Day.date(today) {
+            let distance = (idx + 1 - Day.calendar.component(.weekday,from:d) + 7) % 7
+            destination = Day.offset(today,distance == 0 ? 7 : distance)
+            words.removeLast()
+        } else if Day.date(last) != nil { destination = last }
+        else { return nil }
+        words.removeLast()
+        return destination
+    }
+
+    // A timezone must touch a clock. Plain titles and escaped text stay literal.
+    public init?(_ raw: String, on page: String, today: String, localZone: TimeZone = .current, reference: Date? = nil) {
+        let original = raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !original.isEmpty, !original.contains(where:\.isNewline) else { return nil }
+        self.day = page
+        self.entry = Entry(original)
+        if original.hasPrefix("\\") && original.count > 1 {
+            entry.title = String(original.dropFirst())
+            return
+        }
+        let spaced = original
+            .replacingOccurrences(of:#"(英国时间|伦敦时间|美东时间|美西时间|北京时间|中国时间)"#,with:" $1 ",options:.regularExpression)
+            .replacingOccurrences(of:#"(?i)\btime\s+at\s+(?=\d)"#,with:"time ",options:.regularExpression)
+            .replacingOccurrences(of:#"(?i)(\d)\s+(am|pm)\b"#,with:"$1$2",options:.regularExpression)
+        var words = spaced.split(whereSeparator:\.isWhitespace).map(String.init)
+        var source: TimeZone?
+        var clock: String?
+        let lower = words.map { $0.lowercased() }
+        let clocks = lower.indices.filter { Self.clock(lower[$0]) != nil }
+        if let i = clocks.last, words.count > 1 {
+            var range = i..<(i+1)
+            let unknown = "Use a time zone like UK time, ET or Asia/Shanghai."
+            // Recognize a zone either before or after the clock, longest spelling first.
+            for count in [3,2,1] {
+                for candidate in [(i-count)..<i, (i+1)..<(i+1+count)] where candidate.lowerBound >= 0 && candidate.upperBound <= lower.count {
+                    var zone = lower[candidate].joined(separator:" ")
+                    if zone.hasSuffix(" time") { zone.removeLast(5) }
+                    let area = zone.contains("/") && !zone.contains(" ") ? (Self.identifiers[zone] ?? words[candidate.lowerBound]) : nil
+                    if let id = Self.zones[zone] ?? area,
+                       let found = TimeZone(identifier:id) {
+                        source = found
+                        range = min(i,candidate.lowerBound)..<max(i+1,candidate.upperBound)
+                        break
+                    }
+                }
+                if source != nil { break }
+            }
+            if source == nil {
+                for n in [i-1,i+1] where lower.indices.contains(n) {
+                    let name = lower[n]
+                    if ["cst","ist","bst","pst","est","edt","cdt","mdt","mst","pdt","cet","cest"].contains(name)
+                        || name.contains("/") || name.hasSuffix("时间") || name == "time"
+                        || (n > i && lower.indices.contains(n+1) && lower[n+1] == "time") {
+                        issue = unknown
+                        return
+                    }
+                }
+            }
+            var trailing = Array(words[range.upperBound...])
+            let base = source.flatMap { z in reference.map { Moment.dayKey($0,in:z) } } ?? today
+            let dateAfter = Self.dateHint(&trailing,today:base,allowEmpty:true)
+            if range.lowerBound > 0 && lower[range.lowerBound-1] == "at" {
+                range = (range.lowerBound-1)..<range.upperBound
+            }
+            var before = Array(words[..<range.lowerBound])
+            let dateBefore = Self.dateHint(&before,today:base,allowEmpty:true)
+            if source != nil || trailing.isEmpty || before.isEmpty || clocks.count == 1 {
+                guard clocks.count == 1, dateAfter == nil || dateBefore == nil else {
+                    issue = "Use one date and time per task, or start with \\ for plain text."
+                    return
+                }
+                if (before + trailing).contains(where:{ $0.range(of:#"^\d{4}-\d\d-\d\d$"#,options:.regularExpression) != nil }) {
+                    issue = "Check the date."
+                    return
+                }
+                if source != nil && (before + trailing).contains(where:{ token in
+                    let key = token.lowercased()
+                    return ["et","pt","mt","ct","utc","gmt"].contains(key) ||
+                           (Self.identifiers[key] != nil && key.contains("/"))
+                }) {
+                    issue = "Choose one time zone for this task."
+                    return
+                }
+                words = before + trailing
+                day = dateBefore ?? dateAfter ?? (page == today ? base : page)
+                clock = Self.clock(lower[i])
+            }
+        }
+        guard let clock else {
+            var plain = original.split(whereSeparator:\.isWhitespace).map(String.init)
+            day = Self.dateHint(&plain,today:today,allowEmpty:false) ?? page
+            entry.title = plain.joined(separator:" ")
+            return
+        }
+        let title = words.joined(separator:" ")
+        if title.isEmpty { issue = "Include a task title." }
+        entry = Entry(title,time:clock)
+        if day == Day.later {
+            if source != nil { issue = "Choose a date to convert a time zone." }
+            return
+        }
+        do {
+            let origin = try Moment.resolve(day:day,time:clock,in:source ?? localZone)
+            let local = Moment(origin.start,in:localZone)
+            if source != nil { preview = origin.label + "  →  " + local.label }
+            day = local.day
+            entry.time = local.time
+            moment = local
+        } catch { issue = error.localizedDescription }
+    }
+}
