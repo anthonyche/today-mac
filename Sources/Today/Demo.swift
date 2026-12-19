@@ -115,16 +115,17 @@ enum Demo {
         snap("It can wait.",1.45)
         m.showLater = false
         m.notice = ""
-        m.input = "Call Jo"
-        snap("Some calls have a time.",0.7)
-        m.input = "Call Jo UK time"
-        snap("London time…",0.75)
-        m.input = "Call Jo UK time 3pm"
+        m.beginStep(article.id)
+        m.stepText = "Call Jo"
+        snap("A subtask can have a time, too.",1.1)
+        m.stepText = "Call Jo at 3 pm"
+        snap("Add a time zone if you need one.",0.85)
+        m.stepText = "Call Jo at 3 pm UK time"
         snap("See the time on your Mac before you save.",2.15)
-        m.add()
+        m.saveStep()
         snap("Choose a duration, or keep it on the list.",2.05)
         m.confirmCalendar()
-        precondition(calendar.added?.title == "Call Jo" && calendar.added?.moment.time == "10:00")
+        precondition(calendar.added?.step != nil && calendar.added?.title == "Call Jo" && calendar.added?.moment.time == "10:00")
         snap("Only the title and time go to Calendar.",1.8)
         m.notice = ""
         m.edit(article,field:.note)
@@ -134,7 +135,6 @@ enum Demo {
         m.move(article.id,to:Day.offset(m.today,1))
         m.go(Day.offset(m.today,1))
         m.notice = ""
-        m.showSteps(article.id)
         snap("Tomorrow, pick up where you left off.",2)
         guard let dest = CGImageDestinationCreateWithURL(target as CFURL,UTType.gif.identifier as CFString,frames.count,nil) else { fatalError() }
         CGImageDestinationSetProperties(dest,[kCGImagePropertyGIFDictionary:[kCGImagePropertyGIFLoopCount:0]] as CFDictionary)

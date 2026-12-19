@@ -6,10 +6,21 @@ struct CalendarOffer: Equatable {
     let id: UUID
     let title: String
     let moment: Moment
+    struct StepSource: Equatable {
+        let parent: UUID
+        let day: String
+        let text: String
+    }
+    var step: StepSource?
     var minutes = 30
     var end: Date { moment.start.addingTimeInterval(Double(minutes)*60) }
 
     func matches(_ plan: Plan) -> Bool {
+        if let step {
+            guard plan.day(of:step.parent) == step.day,
+                  let current = plan.entry(step.parent)?.subtasks.first(where:{ $0.id == id }) else { return false }
+            return current.title == step.text
+        }
         guard let entry = plan.entry(id) else { return false }
         return plan.day(of:id) == moment.day && entry.time == moment.time && entry.title == title
     }

@@ -133,23 +133,7 @@ struct Row: View {
                         if model.stepParent == item.id && model.editingStep == step.id {
                             stepField
                         } else {
-                            HStack(alignment:.top,spacing:10) {
-                                TaskCheck(done:step.done,title:step.title,size:15) {
-                                    model.changeStep(item.id,step.id)
-                                }
-                                Text(step.title).font(.system(size:14)).strikethrough(step.done)
-                                    .foregroundColor(step.done ? .secondary : .primary)
-                                    .fixedSize(horizontal:false,vertical:true).frame(minHeight:24)
-                                    .frame(maxWidth:.infinity,alignment:.leading)
-                                    .contentShape(Rectangle())
-                                    .onTapGesture(count:2) { model.beginStep(item.id,editing:step) }
-                                Menu {
-                                    stepActions(step)
-                                } label: {
-                                    Image(systemName:"ellipsis").foregroundColor(.secondary).frame(width:22,height:24)
-                                }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width:24,height:24)
-                                    .accessibilityLabel("Subtask actions for " + step.title)
-                            }.padding(.vertical,2).contextMenu { stepActions(step) }
+                            stepRow(step)
                         }
                     }
                     if model.stepParent == item.id && model.editingStep == nil {
@@ -167,19 +151,58 @@ struct Row: View {
         }
     }
 
-    @ViewBuilder func stepActions(_ step: Subtask) -> some View {
+    func stepRow(_ step: Subtask) -> some View {
+        let value = model.stepCapture(step.title,on:day)
+        let when = value?.issue == nil ? value?.moment : nil
+        let title = when == nil ? step.title : (value?.entry.title ?? step.title)
+        return HStack(alignment:.top,spacing:10) {
+            TaskCheck(done:step.done,title:title,size:15) { model.changeStep(item.id,step.id) }
+            Text(title).font(.system(size:14)).strikethrough(step.done)
+                .foregroundColor(step.done ? .secondary : .primary)
+                .fixedSize(horizontal:false,vertical:true).frame(minHeight:24)
+                .frame(maxWidth:.infinity,alignment:.leading)
+                .contentShape(Rectangle()).help(step.title)
+                .onTapGesture(count:2) { model.beginStep(item.id,editing:step) }
+            if let when {
+                Button { model.offerStepCalendar(step,under:item.id) } label: {
+                    Label(when.day == day ? when.time : "\(when.day) · \(when.time)",systemImage:"calendar.badge.plus")
+                        .font(.system(size:12).monospacedDigit()).foregroundColor(.secondary).frame(height:24)
+                }.buttonStyle(.plain).help("Add to Calendar · " + when.label)
+                    .accessibilityLabel("Add subtask to Calendar · " + when.label)
+            }
+            Menu { stepActions(step,timed:when != nil) } label: {
+                Image(systemName:"ellipsis").foregroundColor(.secondary).frame(width:22,height:24)
+            }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width:24,height:24)
+                .accessibilityLabel("Subtask actions for " + title)
+        }.padding(.vertical,2).contextMenu { stepActions(step,timed:when != nil) }
+    }
+
+    @ViewBuilder func stepActions(_ step: Subtask, timed: Bool) -> some View {
         Button("Edit subtask") { model.beginStep(item.id,editing:step) }
+        if timed { Button("Add to Calendar…") { model.offerStepCalendar(step,under:item.id) } }
         Button("Delete subtask",role:.destructive) { model.changeStep(item.id,step.id,remove:true) }
     }
 
     var stepField: some View {
-        HStack(spacing:10) {
-            Image(systemName:model.editingStep == nil ? "plus" : "pencil").foregroundColor(Ink.orange).frame(width:18)
-            TextField("Add a subtask…",text:$model.stepText).textFieldStyle(.plain)
-                .font(.system(size:14)).focused(active,equals:.subtask(item.id)).onSubmit { model.saveStep() }
-            Icon("return","Save subtask") { model.saveStep() }
-            Icon("xmark","Close · Esc") { model.cancelStep() }
-        }.padding(.vertical,2).background(Ink.orange.opacity(0.06),in:RoundedRectangle(cornerRadius:7))
+        let value = model.stepCapture(model.stepText,on:day)
+        return VStack(alignment:.leading,spacing:3) {
+            HStack(spacing:10) {
+                Image(systemName:model.editingStep == nil ? "plus" : "pencil").foregroundColor(Ink.orange).frame(width:18)
+                TextField("Add a subtask…",text:$model.stepText).textFieldStyle(.plain)
+                    .font(.system(size:14)).focused(active,equals:.subtask(item.id)).onSubmit { model.saveStep() }
+                Icon("return","Save subtask") { model.saveStep() }
+                Icon("xmark","Close · Esc") { model.cancelStep() }
+            }.padding(.vertical,2).background(Ink.orange.opacity(0.06),in:RoundedRectangle(cornerRadius:7))
+            if let issue = value?.issue {
+                Text(issue).font(.caption).foregroundColor(Ink.orange)
+            } else if let moment = value?.moment {
+                Label(value?.preview ?? moment.label,systemImage:value?.preview == nil ? "clock" : "globe")
+                    .font(.system(size:12,weight:.medium).monospacedDigit()).foregroundColor(.secondary)
+                    .fixedSize(horizontal:false,vertical:true).padding(.leading,6)
+            } else if value?.entry.time != nil && value?.day == Day.later {
+                Text("Include a date to add this to Calendar.").font(.caption).foregroundColor(.secondary)
+            }
+        }
     }
 
     var parent: some View {
@@ -467,6 +490,9 @@ struct Panel: View {
                 Text(offer.title).fontWeight(.medium).lineLimit(1).help(offer.title)
                 Spacer()
                 Text(offer.moment.label).monospacedDigit().foregroundColor(.secondary)
+            }
+            if offer.moment.start < m.reference() {
+                Label("This start time has already passed.",systemImage:"clock").font(.caption).foregroundColor(Ink.orange)
             }
             Text(m.calendarError.isEmpty ? "Copy the title and time to your default calendar. It may sync." : m.calendarError)
                 .font(.caption).foregroundColor(m.calendarError.isEmpty ? .secondary : Ink.orange)

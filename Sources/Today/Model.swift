@@ -233,19 +233,49 @@ final class Model: ObservableObject {
         editingStep = nil
     }
 
+    // Parse old plain Markdown steps on demand too. Reading one never rewrites
+    // a notebook or requests Calendar permission.
+    func stepCapture(_ text: String, on day: String) -> Capture? {
+        guard text.contains(where:\.isNumber) else { return nil }
+        return Capture(text,on:day,today:today,localZone:localZone(),reference:reference())
+    }
+
     func saveStep() {
-        guard let id = stepParent, let item = plan.entry(id) else { return }
+        guard !calendarBusy, let id = stepParent, let item = plan.entry(id), let day = plan.day(of:id) else { return }
         let text = stepText.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !text.isEmpty else { cancelStep(); return }
         guard !text.contains(where:\.isNewline) else { flash("Enter one subtask at a time"); return }
+        let value = stepCapture(text,on:day)
+        if let issue = value?.issue { flash(issue); return }
+        var step = Subtask(value?.datedText ?? text)
+        let editing = editingStep != nil
         if let editingStep {
             guard let i = item.subtasks.firstIndex(where:{ $0.id == editingStep }) else { return }
-            if commit({ $0.change(id) { $0.subtasks[i].title = text } }) { cancelStep() }
-        } else if commit({ $0.change(id) { $0.subtasks.append(Subtask(text)) } }) {
+            step = item.subtasks[i]
+            step.title = value?.datedText ?? text
+            guard commit({ $0.change(id) { $0.subtasks[i] = step } }) else { return }
+        } else {
+            guard commit({ $0.change(id) { $0.subtasks.append(step) } }) else { return }
+        }
+        skipCalendar()
+        if let value, value.moment != nil {
+            cancelStep()
+            offerStepCalendar(step,under:id,parsed:value)
+        } else if editing {
+            cancelStep()
+        } else {
             stepText = ""
             focus = .subtask(id)
             scrollTarget = id
         }
+    }
+
+    func offerStepCalendar(_ step: Subtask, under parent: UUID, parsed: Capture? = nil) {
+        guard !calendarBusy, let day = plan.day(of:parent),
+              let value = parsed ?? stepCapture(step.title,on:day),
+              value.issue == nil, let when = value.moment else { return }
+        let source = CalendarOffer.StepSource(parent:parent,day:day,text:step.title)
+        presentCalendar(CalendarOffer(id:step.id,title:value.entry.title,moment:when,step:source))
     }
 
     func changeStep(_ parent: UUID, _ id: UUID, remove: Bool = false) {
@@ -270,13 +300,18 @@ final class Model: ObservableObject {
         guard !calendarBusy, let day = plan.day(of:item.id), day != Day.later, let time = item.time else { return }
         do {
             let when = try moment ?? Moment.resolve(day:day,time:time,in:localZone())
-            if exported[item.id] == when.start {
-                flash("Already added to Calendar")
-                return
-            }
-            calendarError = ""
-            offer = CalendarOffer(id:item.id,title:item.title,moment:when)
+            presentCalendar(CalendarOffer(id:item.id,title:item.title,moment:when))
         } catch { flash(error.localizedDescription) }
+    }
+
+    private func presentCalendar(_ event: CalendarOffer) {
+        guard event.matches(plan) else { return }
+        if exported[event.id] == event.moment.start {
+            flash("Already added to Calendar")
+            return
+        }
+        calendarError = ""
+        offer = event
     }
 
     func skipCalendar() {
