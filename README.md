@@ -12,14 +12,24 @@ I wanted a place to plan my day without scheduling every hour of it.
 > ☐ Finish the draft
 
 <p align="center">
-  <img src="docs/demo.gif" alt="Adding and folding subtasks, dragging a task to Later, converting London time to New York, and choosing whether to include a Zoom link in Calendar." width="640">
+  <img src="docs/demo.gif" alt="Drag a task into the priority matrix, pick one for Now, then check it off. Also shows subtasks, Later, time zone conversion and an optional Zoom link in Calendar." width="640">
 </p>
 
 *The demo uses a sample list and a simulated calendar.*
 
+## What needs your attention?
+
+Today opens in **List**. Type a task and press Return. You can decide when it matters later.
+
+When a quick reply and a long draft are competing for your attention, press **⌘2**. **Matrix** shows the same day in four quadrants. The reply might be urgent. The draft might be important. Drag each one where it belongs, or choose **Priority** from the row menu. New tasks wait in **Unsorted**.
+
+Select one of today's tasks and press **⌘K** to mark it **Now**. Press **⌘1** to return to the list with that task at the top. Choosing another moves the pin.
+
+Check off a task and it stays crossed out for a moment before moving to **Done**, newest first. Fold the section down to a count, or click a checkmark to reopen a task in its quadrant. Subtasks stay with their parent.
+
 ## Pick up where you left off
 
-Drag the task you want to start with to the top. If the call interrupts your writing, select the task and press **⌘R** to leave yourself a line.
+If a call interrupts your writing, select the task and press **⌘R** to leave yourself a line.
 
 > **Finish the draft**<br>
 > ↳ Start with the photos from the north trail.
@@ -92,6 +102,8 @@ Leave a space before a trailing date or time. You can use `YYYY-MM-DD`, `today`,
 | Shortcut | Action |
 | --- | --- |
 | **⌥ Space** | Show or hide Today from any app. Change this in Preferences if another app uses it. |
+| **⌘1** · **⌘2** | List · Matrix |
+| **⌘K** | Set or clear Now on a selected task for today |
 | **⌘N** · **Return** | Start a task · add it |
 | **↑ ↓** · **Space** | Select a row · check or reopen |
 | **⌘Return** on a selected row | Add a subtask |
@@ -122,6 +134,8 @@ Today works offline. Tasks live in `~/Library/Application Support/Today/` as pla
 
 Indent subtasks by two spaces. Use `- [-]` for a dismissed task. Notes start with two spaces and `> `. These are task files, so keep other notes in separate documents. If you edit them elsewhere, reopen the panel or choose **Reload**. Today checks for conflicting edits before saving. A temporary journal helps finish interrupted moves.
 
+Today 0.4 reads existing lists without a migration. Priorities, Now and completion order are stored as Markdown comments under individual tasks, such as `  <!-- today: q=important now -->`. These comments stay out of weekly exports. Versions before 0.4 cannot read files containing them. Back up the folder before downgrading.
+
 The app has no network client, accounts or analytics. Preferences stay in macOS defaults. Anyone with read access to the files can read the tasks. To back up your lists, copy the folder.
 
 ## Build on your Mac
@@ -135,7 +149,7 @@ make install
 This builds a universal app and opens it from your user Applications folder. If there's already a copy there, quit the app and replace it manually with the one in `dist/`.
 
 - `make app` builds the app and a ZIP in `dist/`.
-- `make test` checks the notebook, time zones, subtasks, meeting links and Calendar consent with an in-memory calendar.
+- `make test` checks the notebook, priority changes, completion order, undo, time zones, subtasks, meeting links and Calendar consent with an in-memory calendar.
 - `make demo` renders the GIF with a sample notebook using the same SwiftUI panel. Run it in a Mac desktop session.
 
 [MIT license](LICENSE)
