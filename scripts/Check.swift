@@ -22,6 +22,9 @@ struct Check {
     static func main() throws {
         let t = TodayTests()
         let tests: [(String, () throws -> Void)] = [
+            ("Priority metadata, reload and export", t.testPriorityMetadata),
+            ("Hand-edited priority fields", t.testEditedPriorities),
+            ("Focus across dates", t.testFocusAcrossDates),
             ("Unscheduled capture", t.testPlainCapture), ("Date and time hints", t.testCaptureTimes),
             ("Markdown round-trip", t.testRoundTrip), ("Reordering and notes", t.testMovement),
             ("Review and carry", t.testReviewAcrossGapsAndDismissal), ("Weekly window", t.testWeeklyWindow),
