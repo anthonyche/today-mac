@@ -1,0 +1,387 @@
+import AppKit
+import SwiftUI
+import TodayCore
+
+enum Ink {
+    static let orange = Color(red:0.93,green:0.37,blue:0.15)
+    static let green = Color(red:0.14,green:0.58,blue:0.44)
+    static let faint = Color.primary.opacity(0.085)
+    static let muted = Color.secondary
+}
+
+// The same little sun appears in the status bar and in the app icon.
+struct Sunrise: View {
+    var body: some View {
+        Canvas { context, size in
+            let u = size.width / 40
+            let point: (Double,Double) -> CGPoint = { CGPoint(x:$0*u,y:$1*u) }
+            var ink = Path()
+            for i in 0...8 {
+                let a = Double(i) * Double.pi / 8
+                ink.move(to:point(20 + cos(a)*13,25 - sin(a)*13))
+                ink.addLine(to:point(20 + cos(a)*18,25 - sin(a)*18))
+            }
+            ink.move(to:point(8,32)); ink.addLine(to:point(32,32))
+            context.stroke(ink,with:.color(Ink.orange),style:StrokeStyle(lineWidth:2.7*u,lineCap:.round))
+            var disc = Path()
+            disc.addArc(center:point(20,25),radius:9.8*u,startAngle:.degrees(180),endAngle:.degrees(360),clockwise:false)
+            disc.closeSubpath()
+            context.fill(disc,with:.color(Ink.orange))
+        }.accessibilityHidden(true)
+    }
+}
+
+struct Icon: View {
+    var name: String
+    var text: String
+    var action: () -> Void
+    @State private var over = false
+    init(_ name: String,_ label: String, action: @escaping () -> Void) {
+        self.name = name; text = label; self.action = action
+    }
+    var body: some View {
+        Button(action:action) {
+            Image(systemName:name).font(.system(size:14,weight:.medium))
+                .foregroundStyle(over ? Color.primary : .secondary)
+                .frame(width:28,height:28)
+                .background(over ? Ink.faint : .clear,in:RoundedRectangle(cornerRadius:7))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).help(text).accessibilityLabel(text).onHover { over = $0 }
+    }
+}
+
+struct Row: View {
+    @ObservedObject var model: Model
+    let item: Entry
+    let day: String
+    @State private var hovered = false
+    @State private var target = false
+    private var selected: Bool { model.selected == item.id && model.focus == nil }
+    @ViewBuilder var actions: some View {
+        Button("Edit task       ⌘E") { model.edit(item) }
+        Button("Leave a note       ⌘R") { model.edit(item,field:.note) }
+        Divider()
+        if day != model.today { Button("Move to today") { model.move(item.id,to:model.today) } }
+        Button("Move to \(day == model.page && day != model.today ? "next day" : "tomorrow")") {
+            model.move(item.id,to:Day.offset(day == Day.later ? model.today : day,1))
+        }
+        if day != Day.later { Button("Move to Later") { model.move(item.id,to:Day.later) } }
+        else if model.page != model.today { Button("Move to selected day") { model.move(item.id,to:model.page) } }
+        Button("Move to top") { model.move(item.id,to:day,at:0) }
+        Divider()
+        Button("Delete",role:.destructive) { model.remove(item.id) }
+    }
+
+    var body: some View {
+        HStack(alignment:.top,spacing:11) {
+            Button { model.toggle(item.id) } label: {
+                ZStack {
+                    Circle().strokeBorder(item.done ? Ink.green : Color.secondary.opacity(0.58),lineWidth:1.4)
+                    if item.done {
+                        Circle().fill(Ink.green)
+                        Image(systemName:"checkmark").font(.system(size:10,weight:.bold)).foregroundColor(.white)
+                    } else if item.parked { Image(systemName:"minus").foregroundColor(.secondary) }
+                }.frame(width:18,height:18).padding(.vertical,3).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel((item.done ? "Reopen " : "Complete ") + item.title)
+            VStack(alignment:.leading,spacing:4) {
+                Text(item.title).font(.system(size:15,weight:.regular))
+                    .strikethrough(item.done).foregroundColor(item.open ? .primary : .secondary)
+                    .lineLimit(3).fixedSize(horizontal:false,vertical:true).frame(minHeight:24)
+                if !item.note.isEmpty && !item.done {
+                    HStack(alignment:.firstTextBaseline,spacing:5) {
+                        Image(systemName:"arrow.turn.down.right").font(.system(size:11,weight:.semibold)).foregroundColor(Ink.orange)
+                        Text(item.note).font(.system(size:13)).lineLimit(3)
+                            .fixedSize(horizontal:false,vertical:true).foregroundStyle(.secondary)
+                    }
+                }
+            }.frame(maxWidth:.infinity,alignment:.leading)
+            if let clock = item.time {
+                Text(clock).font(.system(size:12).monospacedDigit()).foregroundColor(.secondary).frame(height:24)
+            }
+            if hovered || selected {
+                Menu { actions } label: {
+                    Image(systemName:"ellipsis").frame(width:22,height:24).contentShape(Rectangle())
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width:24,height:24).help("Task actions")
+            }
+        }
+        .padding(.horizontal,11).padding(.vertical,item.note.isEmpty || item.done ? 8 : 10)
+        .background(selected || target ? Ink.orange.opacity(0.11) : (hovered ? Ink.faint : .clear),in:RoundedRectangle(cornerRadius:10))
+        .contentShape(Rectangle())
+        .onHover { hovered = $0 }
+        .onTapGesture(count:2) { model.edit(item) }
+        .onTapGesture { model.select(item.id) }
+        .contextMenu { actions }
+        .draggable(item.id.uuidString)
+        .dropDestination(for:String.self) { strings,_ in
+            guard let value = strings.first, let id = UUID(uuidString:value) else { return false }
+            return model.drop(id,before:item.id,on:day)
+        } isTargeted: { target = $0 }
+        .help(item.title + (item.note.isEmpty ? "" : "\n" + item.note))
+    }
+}
+
+struct Panel: View {
+    @ObservedObject var m: Model
+    @FocusState private var active: Field?
+    @Environment(\.colorScheme) var theme
+    @State private var laterTarget = false
+    @State private var mainTarget = false
+    static let width: CGFloat = 528
+    static let height: CGFloat = 564
+
+    var paper: Color { theme == .dark ? Color(white:0.123) : Color(red:0.998,green:0.993,blue:0.98) }
+    var title: String {
+        if m.page == m.today { return "Today" }
+        if m.page == Day.offset(m.today,1) { return "Tomorrow" }
+        if m.page == Day.offset(m.today,-1) { return "Yesterday" }
+        return String(Day.label(m.page,year:true).split(separator:",").dropFirst().joined(separator:",")).trimmingCharacters(in:.whitespaces)
+    }
+
+    var body: some View {
+        VStack(spacing:0) {
+            if !m.problem.isEmpty {
+                VStack(alignment:.leading,spacing:7) {
+                    Text(m.problem).font(.callout).lineLimit(3).help(m.problem)
+                    HStack {
+                        Button("Open folder") { m.openFolder() }
+                        Button("Reload") { m.refresh() }
+                    }
+                }.frame(maxWidth:.infinity,alignment:.leading).padding(12).background(Ink.orange.opacity(0.12))
+            }
+            switch m.mode {
+            case .list: main
+            case .editor: editor
+            case .find: search
+            case .settings: settings
+            case .report: report
+            }
+            Divider().opacity(0.55)
+            footer
+        }.frame(width:Self.width,height:Self.height)
+            .background(paper).foregroundColor(.primary).tint(Ink.orange)
+            .clipShape(RoundedRectangle(cornerRadius:20, style:.continuous))
+            .overlay(RoundedRectangle(cornerRadius:20,style:.continuous).strokeBorder(Ink.faint,lineWidth:1))
+            .onChange(of:active) { value in if value != nil || m.mode == .list { m.focus = value } }
+            .onChange(of:m.focus) { value in active = value }
+            .onAppear { active = m.focus }
+    }
+
+    var main: some View {
+        VStack(spacing:0) {
+            HStack(spacing:8) {
+                Sunrise().frame(width:34,height:34)
+                Text(title).font(.system(size:31,weight:.semibold,design:.serif)).tracking(-0.7).lineLimit(1).minimumScaleFactor(0.75)
+                Spacer()
+                if m.page != m.today { Button("Today") { m.go(m.today) }.buttonStyle(.plain).foregroundColor(Ink.orange) }
+                Icon("chevron.left","Previous day") { m.go(Day.offset(m.page,-1)) }
+                Icon("chevron.right","Next day") { m.go(Day.offset(m.page,1)) }
+                Divider().frame(height:16)
+                Icon("magnifyingglass","Search all days · ⌘F") { m.find() }
+                Icon("slider.horizontal.3","Preferences · ⌘,") { m.focus = nil; m.mode = .settings }
+            }.padding(.horizontal,24).padding(.top,22).padding(.bottom,16)
+            compose
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment:.leading,spacing:0) {
+                        if m.page == m.today && !m.pending.isEmpty { triage }
+                        HStack {
+                            Text(Day.label(m.page,year: m.page.prefix(4) != m.today.prefix(4))).font(.system(size:13,weight:.semibold))
+                            Spacer()
+                            if !m.todayEntries.isEmpty {
+                                let n = m.todayEntries.filter(\.done).count
+                                Text("\(n) of \(m.todayEntries.count)").monospacedDigit()
+                                ProgressView(value: Double(n), total:Double(m.todayEntries.count))
+                                    .progressViewStyle(.linear).tint(Ink.green).frame(width:58)
+                            }
+                        }.foregroundColor(.secondary).font(.system(size:12))
+                            .padding(.horizontal,11).padding(.vertical,12)
+                            .background(mainTarget ? Ink.faint : .clear)
+                            .dropDestination(for:String.self) { ids,_ in drop(ids,m.page) } isTargeted: { mainTarget = $0 }
+                        if m.todayEntries.isEmpty {
+                            VStack(spacing:7) {
+                                Text("A little room to think.").font(.system(size:18,design:.serif))
+                                Text("Add a task above, or pull one up from Later.").foregroundColor(.secondary)
+                            }.frame(maxWidth:.infinity).padding(.vertical,35)
+                        }
+                        ForEach(m.todayEntries) { item in Row(model:m,item:item,day:m.page).id(item.id) }
+                        Divider().opacity(0.65).padding(.horizontal,10).padding(.top,14)
+                        Button { m.showLater.toggle() } label: {
+                            HStack(spacing:8) {
+                                Image(systemName:m.showLater ? "chevron.down" : "chevron.right").font(.system(size:10,weight:.bold)).frame(width:11)
+                                Text("Later").fontWeight(.semibold)
+                                Text("\(m.later.filter(\.open).count)").font(.system(size:12)).monospacedDigit()
+                                Spacer()
+                                if m.showLater { Text("No date").font(.caption) }
+                            }.padding(.horizontal,11).padding(.vertical,13).foregroundColor(.secondary)
+                                .contentShape(Rectangle()).background(laterTarget ? Ink.faint : .clear)
+                        }.buttonStyle(.plain)
+                            .dropDestination(for:String.self) { ids,_ in drop(ids,Day.later) } isTargeted: { laterTarget = $0 }
+                        if m.showLater {
+                            if m.later.isEmpty {
+                                Text("Add “later” to the end of a task, or drag one here.").foregroundColor(.secondary).padding(.horizontal,11)
+                            }
+                            ForEach(m.later) { item in Row(model:m,item:item,day:Day.later).id(item.id) }
+                        }
+                    }.padding(.horizontal,17).padding(.bottom,20)
+                }.onChange(of:m.scrollTarget) { id in
+                    if let id { proxy.scrollTo(id); DispatchQueue.main.async { m.scrollTarget = nil } }
+                }
+            }.padding(.top,6)
+        }
+    }
+
+    func drop(_ ids:[String],_ day:String) -> Bool {
+        guard let str = ids.first, let id = UUID(uuidString:str) else { return false }
+        return m.drop(id,before:nil,on:day)
+    }
+
+    var compose: some View {
+        HStack(spacing:11) {
+            Image(systemName:"plus").font(.system(size:15,weight:.medium)).foregroundColor(Ink.orange)
+            TextField("Add a task…",text:$m.input)
+                .textFieldStyle(.plain).font(.system(size:15)).focused($active,equals:.add).onSubmit { m.add() }
+            if let v = Capture(m.input,on:m.page,today:m.today),v.day != m.page || v.entry.time != nil {
+                Text([v.day == m.page ? nil : Day.label(v.day),v.entry.time].compactMap{$0}.joined(separator:" · "))
+                    .lineLimit(1).font(.caption).foregroundColor(Ink.orange)
+            }
+            Button { m.add() } label: {
+                Image(systemName:"return").font(.system(size:12,weight:.medium))
+                    .frame(width:24,height:21).background(Ink.faint,in:RoundedRectangle(cornerRadius:5))
+            }.buttonStyle(.plain).foregroundColor(m.input.isEmpty ? .secondary : Ink.orange).accessibilityLabel("Add task")
+        }.padding(.horizontal,13).frame(height:44)
+            .background(Color.primary.opacity(0.036),in:RoundedRectangle(cornerRadius:11))
+            .overlay(RoundedRectangle(cornerRadius:11).strokeBorder(active == .add ? Ink.orange.opacity(0.5) : Ink.faint))
+            .padding(.horizontal,23)
+    }
+
+    var triage: some View {
+        HStack(spacing:10) {
+            Text("\(m.pending.count) left from earlier").fontWeight(.medium)
+            Spacer()
+            Button("Today") { m.carry(m.today) }
+            Button("Later") { m.carry(Day.later) }
+            Button("Dismiss") { m.carry(nil) }.help("Keep on original dates without asking again")
+        }.font(.system(size:12)).buttonStyle(.borderless).padding(12)
+            .background(Ink.orange.opacity(0.08),in:RoundedRectangle(cornerRadius:10)).padding(.top,6)
+    }
+
+    var footer: some View {
+        HStack(spacing:13) {
+            if !m.notice.isEmpty {
+                Text(m.notice).lineLimit(2)
+            } else if m.mode == .list {
+                Button { m.mode = .report; m.focus = nil } label: {
+                    Label("Last 7 days",systemImage:"clock.arrow.circlepath")
+                }.buttonStyle(.plain)
+                Spacer()
+                if m.selected != nil && m.focus == nil {
+                    Text("Space  Done").help("Check or reopen")
+                    Button("⌘R  Note") { if let id = m.selected, let t = m.plan.entry(id) { m.edit(t,field:.note) } }.buttonStyle(.plain)
+                    Text("⌘→  Next day")
+                } else { Text("↑ ↓  Select"); Text("⌘N  Add") }
+                Text("esc  Hide")
+            } else {
+                Text("esc  Back")
+                Spacer()
+                Text(m.mode == .editor ? "⌘↩  Save" : "Today")
+            }
+        }.font(.system(size:11.5,weight:.medium)).foregroundColor(.secondary)
+            .padding(.horizontal,26).frame(maxWidth:.infinity).frame(height:42)
+            .background(Color.primary.opacity(0.018))
+    }
+
+    func heading(_ name:String) -> some View {
+        HStack(spacing:8) {
+            Icon("chevron.left","Back") { m.go(m.page); m.draft = Entry("") }
+            Text(name).font(.system(size:25,weight:.semibold,design:.serif))
+            Spacer()
+        }.padding(.bottom,15)
+    }
+
+    var editor: some View {
+        VStack(alignment:.leading,spacing:14) {
+            heading("Edit task")
+            Group {
+                Text("Task").foregroundColor(.secondary)
+                TextField("Task",text:$m.draft.title).focused($active,equals:.title).textFieldStyle(.roundedBorder).onSubmit { m.saveEdit() }
+                Text("Where to pick up").font(.headline)
+                Text("Leave yourself a next step. It travels with the task.").foregroundColor(.secondary)
+                TextEditor(text:$m.draft.note).font(.body).scrollContentBackground(.hidden)
+                    .focused($active,equals:.note).padding(8).background(Ink.faint,in:RoundedRectangle(cornerRadius:10))
+                HStack {
+                    Text("Time label (optional)")
+                    TextField("HH:mm",text:$m.editTime).textFieldStyle(.roundedBorder).frame(width:88)
+                        .focused($active,equals:.time).onSubmit { m.saveEdit() }
+                    Spacer()
+                    Button("Cancel") { m.go(m.page); m.draft = Entry("") }
+                    Button("Save") { m.saveEdit() }.buttonStyle(.borderedProminent)
+                }
+            }
+        }.padding(26)
+    }
+
+    var search: some View {
+        VStack(alignment:.leading,spacing:12) {
+            heading("Search all days")
+            TextField("Tasks, notes or dates",text:$m.query).textFieldStyle(.roundedBorder).focused($active,equals:.find)
+            let matches = m.plan.search(m.query)
+            ScrollView {
+                LazyVStack(alignment:.leading,spacing:12) {
+                    if matches.isEmpty { Text("No matches").foregroundColor(.secondary) }
+                    ForEach(matches,id:\.1.id) { day,item in
+                        Button { m.reveal(item,on:day) } label: {
+                            HStack {
+                                VStack(alignment:.leading,spacing:3) {
+                                    Text(item.title).strikethrough(item.done)
+                                    if !item.note.isEmpty { Text(item.note).lineLimit(1).foregroundColor(.secondary) }
+                                }
+                                Spacer()
+                                Text(day).font(.callout).foregroundColor(.secondary)
+                            }.contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        Divider()
+                    }
+                }
+            }
+        }.padding(26)
+    }
+
+    var settings: some View {
+        VStack(alignment:.leading,spacing:16) {
+            heading("Preferences")
+            Picker("Show or hide",selection:Binding(get:{m.shortcut},set:m.changeShortcut)) {
+                ForEach(Shortcut.allCases,id:\.self) { s in Text(s.rawValue).tag(s) }
+            }
+            if m.hotkeyError { Text("Shortcut unavailable. Pick another one.").foregroundColor(Ink.orange) }
+            Toggle("Automatically bring unfinished tasks to today",isOn:Binding(get:{m.autoCarry},set:m.setAuto))
+            Divider()
+            Text("Shortcuts").font(.headline)
+            Text("⌘E   Edit       ⌘R   Leave a note       ⌘F   Search\n⌘↑ / ↓   Reorder       ⌘L   Later       ⌘←   Today\n⌘⌫   Delete       ⌘Z   Undo       ← / →   Browse days")
+                .lineSpacing(6).foregroundColor(.secondary)
+            Text("Try “Read draft tomorrow 3pm” or “买咖啡 明天”. Times are labels. Start with \\ to keep the entire title.").fixedSize(horizontal:false,vertical:true)
+            Spacer()
+            HStack {
+                Button("Open Markdown folder") { m.openFolder() }
+                Button("Reload") { m.refresh() }
+                Spacer()
+                Button("Quit Today") { NSApp.terminate(nil) }
+            }
+        }.padding(26)
+    }
+
+    var report: some View {
+        VStack(alignment:.leading,spacing:12) {
+            heading("Last 7 days")
+            Text("Completed tasks through " + Day.label(m.page,year:true)).foregroundColor(.secondary)
+            ScrollView {
+                Text(m.plan.report(ending:m.page)).font(.system(size:13,design:.monospaced)).lineSpacing(5)
+                    .textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
+            }
+            HStack {
+                Button("Save as…") { m.export() }
+                Spacer()
+                Button("Copy Markdown") { m.copyReport() }.buttonStyle(.borderedProminent)
+            }
+        }.padding(26)
+    }
+}
