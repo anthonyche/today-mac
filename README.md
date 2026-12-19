@@ -2,33 +2,39 @@
   <img src="docs/icon.png" width="84" alt="">
 </p>
 <h1 align="center">Today</h1>
-<p align="center">A small Mac app for the things you want to do today.</p>
+<p align="center">A small daily list for Mac. Add a time when it matters.</p>
 <p align="center"><a href="https://github.com/anthonyche/today-mac/releases/latest">Download for Mac</a> · <a href="#build-on-your-mac">Build from source</a> · <a href="README.zh-CN.md">简体中文</a></p>
+
+I wanted a place to plan my day without scheduling every hour of it.
+
+Press **⌥ Space** from whatever you're working on. Type **Finish the field notes** and hit **Return**. Add **Call Jo 2pm** on the next line. Both appear on today's list. Only the call has a time.
 
 <p align="center">
   <img src="docs/demo.gif" alt="Adding an untimed task, moving it up, checking it off, then carrying field notes and a next step into tomorrow." width="640">
 </p>
 
-Press **⌥ Space**, type a line, and hit **Return**. Drag the most useful thing to the top. **Esc** brings you back to work.
+## Pick up where you left off
 
-A meeting might start at 2:30. Finishing a draft might take all afternoon. Both fit on the same list.
-
-## Where was I?
-
-Before closing a task for the day, press **⌘R** and leave yourself a line.
+Drag the task you want to start with to the top. If the call interrupts your writing, select the task and press **⌘R** to leave yourself a line.
 
 > **Finish the field notes**<br>
 > ↳ Start with the photos from the north trail.
 
-Move the task to tomorrow. The note comes with it.
+Save with **⌘Return**. Press **⌘→** to move it to tomorrow. The note comes with it, right under the title, so you know where to start.
 
-When you come back, you can bring unfinished work forward, put it in **Later**, or leave it on its original day. There's a switch for automatic carryover in Preferences. **Last 7 days** collects checked items from the seven daily lists ending on the selected day. Copy the Markdown or save it as a file.
+Check the task off and it appears in **Last 7 days**. When it's time to write a weekly update, copy the list as Markdown or save it as a file.
+
+For anything left over, you can bring it forward, tuck it into **Later**, or leave it on its original day. You can also turn on automatic carryover in Preferences.
 
 ## Getting started
 
 Download the [latest release](https://github.com/anthonyche/today-mac/releases/latest), unzip it, and drag **Today.app** to Applications. Open it once. Look for the sunrise in your menu bar. The app runs on macOS 13 or later, on Apple silicon and Intel.
 
 The download is ad-hoc signed and hasn't been notarized by Apple. macOS may block it. You can [build locally](#build-on-your-mac) with Apple's Command Line Tools.
+
+Press **⌘,** to open Preferences. **Open at Login** starts Today when you sign in. If macOS needs your approval, use **Login Items…** to finish setup. **Show in Dock** adds the app icon to the Dock and the app switcher. Both options start off. The sunrise and your shortcut work either way.
+
+Updating? Quit the running copy from the sunrise menu before replacing the app. Your Markdown files live separately.
 
 ## A few examples
 
