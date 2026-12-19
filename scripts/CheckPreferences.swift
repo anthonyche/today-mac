@@ -93,6 +93,51 @@ struct CheckPreferences {
         checkStepCalendar(defaults)
         checkMeetings(defaults)
         checkPlanning(defaults)
+        checkWindow(defaults)
+    }
+
+    static func checkWindow(_ defaults: UserDefaults) {
+        let m = Model(book:nil,defaults:defaults)
+        precondition(m.keepOpen && m.panelSize == PanelLayout.standard)
+        m.setKeepOpen(false)
+        let userSize = CGSize(width:782,height:643)
+        m.rememberSize(userSize)
+        let reopened = Model(book:nil,defaults:defaults)
+        precondition(!reopened.keepOpen && reopened.panelSize == userSize)
+        reopened.setKeepOpen(true)
+        reopened.rememberSize(PanelLayout.standard)
+        precondition(m.panelSize == PanelLayout.standard && defaults.object(forKey:"panelSize") == nil)
+        defaults.set([-5.0,220.0],forKey:"panelSize")
+        precondition(m.panelSize == PanelLayout.standard)
+        defaults.removeObject(forKey:"panelSize")
+        print("PASS  Keep Open, remembered panel dimensions, reset and invalid defaults")
+
+        for area in [CGRect(x:0,y:65,width:1512,height:889),CGRect(x:-2034,y:-500,width:1920,height:1056),
+                     CGRect(x:320,y:1250,width:640,height:490),CGRect(x:0,y:-122,width:430,height:366)] {
+            for size in [PanelLayout.minimum, userSize, CGSize(width:8000,height:6000), .zero] {
+                let f = PanelLayout.centered(size,in:area)
+                precondition(area.insetBy(dx:15,dy:15).contains(f))
+                precondition(abs(f.midX-area.midX) <= 0.5 && abs(f.midY-area.midY) <= 0.5)
+                precondition(PanelLayout.centered(f.size,in:area) == f)
+            }
+        }
+        print("PASS  Centering and clamping on small, offset and secondary screens")
+
+        let screen = CGRect(x:-1440,y:24,width:1440,height:900)
+        for x: CGFloat in [-1,0,1] {
+            for y: CGFloat in [-1,0,1] where x != 0 || y != 0 {
+                let start = CGPoint(x:-600,y:400)
+                let drag = PanelLayout.Drag(start:start,size:PanelLayout.standard,area:screen,direction:CGVector(dx:x,dy:y))
+                let enlarged = drag.frame(at:CGPoint(x:start.x+x*20,y:start.y+y*12))
+                precondition(enlarged.width == 528+40*abs(x) && enlarged.height == 564+24*abs(y))
+                precondition(enlarged.midX == screen.midX && enlarged.midY == screen.midY)
+                let reduced = drag.frame(at:CGPoint(x:start.x-x*600,y:start.y-y*600))
+                precondition(reduced.width == (x == 0 ? 528 : PanelLayout.minimum.width))
+                precondition(reduced.height == (y == 0 ? 564 : PanelLayout.minimum.height))
+                precondition(drag.frame(at:start).size == PanelLayout.standard)
+            }
+        }
+        print("PASS  Symmetric dragging from all edges and corners, including past center")
     }
 
     static func checkRemoval(_ defaults: UserDefaults) {
