@@ -88,6 +88,7 @@ struct CheckPreferences {
         checkDrops(defaults)
         checkTasks(defaults)
         checkCalendar(defaults)
+        checkStepCalendar(defaults)
     }
 
     static func checkDrops(_ defaults: UserDefaults) {
@@ -120,7 +121,8 @@ struct CheckPreferences {
         m.saveStep()
         m.stepText = "Proofread 3pm"
         m.saveStep()
-        m.cancelStep()
+        precondition(m.offer?.title == "Proofread" && m.offer?.moment.time == "15:00")
+        m.skipCalendar()
         precondition(m.expanded.contains(id) && m.todayEntries[0].subtasks.count == 2 && m.offer == nil)
         let first = m.todayEntries[0].subtasks[0]
         m.changeStep(id,first.id)
@@ -141,6 +143,89 @@ struct CheckPreferences {
         m.move(id,to:Day.later)
         precondition(m.later[0].subtasks.count == 2)
         print("PASS  Create, edit, check, fold, find, delete, undo and move subtasks")
+    }
+
+    static func checkStepCalendar(_ defaults: UserDefaults) {
+        let calendar = FakeCalendar()
+        let m = Model(book:nil,now:"2026-12-19",defaults:defaults,calendar:calendar)
+        m.reference = { ISO8601DateFormatter().date(from:"2026-12-19T20:00:00Z")! }
+        m.localZone = { TimeZone(identifier:"America/New_York")! }
+        let text = "write a letter at 3 pm UK time"
+        let base = Entry("Application",note:"Private note",subtasks:[Subtask(text)])
+        let id = base.id
+        m.plan = Plan([m.today:[base]])
+        let old = base.subtasks[0]
+        let original = m.plan
+        m.offerStepCalendar(old,under:id)
+        precondition(m.offer?.title == "write a letter" && m.offer?.moment.time == "10:00")
+        precondition(m.offer?.moment.day == m.today && m.offer?.step?.parent == id && m.offer?.id == old.id)
+        precondition(m.plan == original && calendar.requests == 0)
+        m.skipCalendar()
+        precondition(m.offer == nil && calendar.requests == 0)
+        print("PASS  Existing plain-text subtasks can be scheduled without rewriting Markdown")
+
+        m.beginStep(id)
+        m.stepText = text
+        precondition(m.stepCapture(text,on:m.today)?.preview?.contains("15:00 London") == true)
+        m.saveStep()
+        let saved = m.todayEntries[0].subtasks[1]
+        precondition(m.stepParent == nil && m.offer?.id == saved.id && m.offer?.moment.time == "10:00")
+        precondition(m.offer?.moment.start == ISO8601DateFormatter().date(from:"2026-12-19T15:00:00Z")!)
+        precondition(m.offer!.moment.start < m.reference() && calendar.requests == 0)
+        m.confirmCalendar()
+        calendar.reply?(.failure(SystemCalendar.Failure.denied))
+        precondition(m.offer?.id == saved.id && calendar.saved.isEmpty && !m.calendarError.isEmpty)
+        m.confirmCalendar()
+        m.confirmCalendar()
+        precondition(calendar.requests == 2)
+        calendar.reply?(.success(()))
+        precondition(calendar.saved.count == 1 && calendar.saved[0].title == "write a letter")
+        m.offerStepCalendar(saved,under:id)
+        precondition(m.offer == nil)
+        print("PASS  Timed subtask previews, separate consent, denial, retry and duplicate prevention")
+
+        m.beginStep(id,editing:saved)
+        m.stepText = "write a letter tomorrow at 3 pm UK time"
+        m.saveStep()
+        precondition(m.offer?.moment.day == "2026-12-20" && m.offer?.moment.time == "10:00")
+        let edited = m.todayEntries[0].subtasks[1]
+        precondition(edited.id == saved.id && edited.title.contains("2026-12-20"))
+        let reopened = try! Markdown.decode(Markdown.encode(m.todayEntries,day:m.today),day:m.today)
+        let capture = Capture(reopened[0].subtasks[1].title,on:m.today,today:"2026-12-22",localZone:m.localZone())
+        precondition(capture?.moment == m.offer?.moment && capture?.entry.title == "write a letter")
+        m.confirmCalendar()
+        m.changeStep(id,saved.id,remove:true)
+        calendar.reply?(.success(()))
+        precondition(calendar.saved.count == 1 && m.offer == nil)
+        m.offerStepCalendar(old,under:id)
+        m.move(id,to:Day.offset(m.today,1))
+        precondition(m.offer == nil)
+        print("PASS  Subtask edits, stable dates after reload and stale consent invalidation")
+
+        m.move(id,to:m.today)
+        m.beginStep(id)
+        m.stepText = "Call UK time 01:30"
+        m.saveStep()
+        precondition(m.offer?.moment.day == "2026-12-18" && m.offer?.moment.time == "20:30")
+        precondition(m.plan.day(of:id) == "2026-12-19")
+        m.skipCalendar()
+        m.beginStep(id)
+        m.stepText = "Call 2027-03-28 UK time 01:30"
+        m.saveStep()
+        precondition(m.offer == nil && !m.stepText.isEmpty && m.todayEntries[0].subtasks.count == 2)
+        m.stepText = "\\" + text
+        m.saveStep()
+        precondition(m.offer == nil && m.todayEntries[0].subtasks.count == 3)
+        m.cancelStep()
+        m.move(id,to:Day.later)
+        m.beginStep(id)
+        m.stepText = "Call 9am"
+        m.saveStep()
+        precondition(m.offer == nil)
+        m.stepText = "Call tomorrow 9am"
+        m.saveStep()
+        precondition(m.offer?.moment.day == "2026-12-20" && m.plan.day(of:id) == Day.later)
+        print("PASS  Subtask midnight rollover, DST gaps, literal titles and Later")
     }
 
     static func checkCalendar(_ defaults: UserDefaults) {
