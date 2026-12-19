@@ -55,6 +55,7 @@ struct Icon: View {
 struct RowAction: View {
     let symbol: String
     let label: String
+    var compact = false
     let action: () -> Void
     @State private var hovered = false
 
@@ -63,7 +64,7 @@ struct RowAction: View {
         return Button(action:action) {
             Image(systemName:symbol).font(.system(size:13,weight:.regular))
                 .foregroundColor(hovered ? tint : Color.secondary.opacity(0.8))
-                .frame(width:25,height:24)
+                .frame(width:compact ? 21 : 25,height:24)
                 .background(hovered ? tint.opacity(0.10) : .clear,in:RoundedRectangle(cornerRadius:6))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).onHover { hovered = $0 }
@@ -92,7 +93,13 @@ struct TaskCheck: View {
 
 // A drag stays inside this panel. Track row positions in the scroll viewport
 // so the empty space below Later works even when its disclosure is closed.
-enum ListRegion: Hashable { case later, row(UUID) }
+enum ListRegion: Hashable { case later, done, date, quadrant(Quadrant?), row(UUID) }
+
+struct DropZone {
+    let day: String
+    var before: UUID?
+    var quadrant: Quadrant?
+}
 
 struct ListFrames: PreferenceKey {
     static var defaultValue: [ListRegion:CGRect] = [:]
@@ -107,6 +114,36 @@ extension View {
             Color.clear.preference(key:ListFrames.self,value:[region:geo.frame(in:.named("list"))])
         })
     }
+}
+
+// Keep the drop targets reachable on a long day. The bottom 44 pt are
+// reserved for the pinned Later target, so scrolling never steals a drop.
+private struct DragScroller: NSViewRepresentable {
+    let direction: CGFloat
+    final class Anchor: NSView {
+        private var timer: Timer?
+        var direction: CGFloat = 0 {
+            didSet {
+                guard oldValue != direction else { return }
+                timer?.invalidate()
+                guard direction != 0 else { timer = nil; return }
+                let tick = Timer(timeInterval:1.0/50,repeats:true) { [weak self] _ in self?.advance() }
+                timer = tick
+                RunLoop.main.add(tick,forMode:.common)
+            }
+        }
+        func advance() {
+            guard let scroll = enclosingScrollView else { return }
+            let clip = scroll.contentView
+            let target = clip.constrainBoundsRect(clip.bounds.offsetBy(dx:0,dy:direction*5))
+            guard target.origin != clip.bounds.origin else { return }
+            clip.scroll(to:target.origin)
+            scroll.reflectScrolledClipView(clip)
+        }
+        deinit { timer?.invalidate() }
+    }
+    func makeNSView(context: Context) -> Anchor { Anchor() }
+    func updateNSView(_ view: Anchor, context: Context) { view.direction = direction }
 }
 
 struct RowDrag {
@@ -153,8 +190,29 @@ struct Row: View {
     @State private var hovered = false
     var target = false
     var lifted = false
+    var compact = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var current: Bool { item.isNow && day == model.today && item.open }
+    private var striking: Bool { item.done && (day == Day.later || model.settling.contains(item.id)) }
+
     private var selected: Bool { model.selected == item.id && model.focus == nil }
     @ViewBuilder var actions: some View {
+        if item.open && day == model.today {
+            Button(current ? "Clear Now       ⌘K" : "Set as Now       ⌘K") { model.toggleNow(item.id) }
+        }
+        if !item.done {
+            Menu("Priority") {
+                ForEach(Quadrant.allCases,id:\.self) { q in
+                    Button { model.prioritize(item.id,q) } label: {
+                        if item.quadrant == q { Label(q.label,systemImage:"checkmark") }
+                        else { Text(q.label) }
+                    }
+                }
+                Divider()
+                Button("Unsorted") { model.prioritize(item.id,nil) }.disabled(item.quadrant == nil)
+            }
+        }
+        if !item.done { Divider() }
         Button("Edit task       ⌘E") { model.edit(item) }
         Button("Add subtask       ⌘↩") { model.beginStep(item.id) }
         if item.time != nil && day != Day.later {
@@ -168,7 +226,7 @@ struct Row: View {
         }
         if day != Day.later { Button("Move to Later") { model.move(item.id,to:Day.later) } }
         else if model.page != model.today { Button("Move to selected day") { model.move(item.id,to:model.page) } }
-        Button("Move to top") { model.move(item.id,to:day,at:0) }
+        if !item.done && !current { Button("Move to top") { model.move(item.id,to:day,at:0) } }
         Divider()
         Button("Delete",role:.destructive) { model.remove(item.id) }
     }
@@ -197,7 +255,7 @@ struct Row: View {
                             }.font(.system(size:13)).frame(height:25).contentShape(Rectangle())
                         }.buttonStyle(.plain).foregroundColor(.secondary)
                     }
-                }.padding(.leading,40).padding(.trailing,11).padding(.bottom,7)
+                }.padding(.leading,compact ? 19 : 40).padding(.trailing,compact ? 3 : 11).padding(.bottom,7)
             }
         }
     }
@@ -207,33 +265,42 @@ struct Row: View {
         let when = value?.issue == nil ? value?.moment : nil
         let meeting = MeetingText(when == nil ? step.title : (value?.entry.title ?? step.title))
         let title = meeting.title
-        return HStack(alignment:.top,spacing:10) {
-            TaskCheck(done:step.done,title:title,size:15) { model.changeStep(item.id,step.id) }
-            Text(title).font(.system(size:14)).strikethrough(step.done)
-                .foregroundColor(step.done ? .secondary : .primary)
-                .fixedSize(horizontal:false,vertical:true).frame(minHeight:24)
-                .frame(maxWidth:.infinity,alignment:.leading)
-                .contentShape(Rectangle()).help(title)
-                .onTapGesture(count:2) { model.beginStep(item.id,editing:step) }
-            JoinButton(links:meeting.links,join:model.join)
-            if let when {
-                Button { model.offerStepCalendar(step,under:item.id) } label: {
-                    Label(when.day == day ? when.time : "\(when.day) · \(when.time)",systemImage:"calendar.badge.plus")
-                        .font(.system(size:12).monospacedDigit()).foregroundColor(.secondary).frame(height:24)
-                }.buttonStyle(.plain).help("Add to Calendar · " + when.label)
-                    .accessibilityLabel("Add subtask to Calendar · " + when.label)
-            }
-            HStack(spacing:4) {
-                RowAction(symbol:"trash",label:"Delete subtask · " + title) {
-                    model.changeStep(item.id,step.id,remove:true)
+        return VStack(alignment:.leading,spacing:0) {
+            HStack(alignment:.top,spacing:compact ? 5 : 10) {
+                TaskCheck(done:step.done,title:title,size:15) { model.changeStep(item.id,step.id) }
+                Text(title).font(.system(size:compact ? 13 : 14)).strikethrough(step.done)
+                    .foregroundColor(step.done ? .secondary : .primary)
+                    .fixedSize(horizontal:false,vertical:true).frame(minHeight:24)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+                    .contentShape(Rectangle()).help(title)
+                    .onTapGesture(count:2) { model.beginStep(item.id,editing:step) }
+                if !compact { stepDetails(step,meeting,when) }
+                HStack(spacing:compact ? 0 : 4) {
+                    RowAction(symbol:"trash",label:"Delete subtask · " + title,compact:compact) {
+                        model.changeStep(item.id,step.id,remove:true)
+                    }
+                    Menu { stepActions(step,timed:when != nil) } label: {
+                        Image(systemName:"ellipsis").foregroundColor(.secondary).frame(width:22,height:24)
+                    }.menuStyle(.borderlessButton).menuIndicator(.hidden).tint(Color.secondary.opacity(0.8))
+                        .frame(width:24,height:24)
+                        .accessibilityLabel("Subtask actions for " + title)
                 }
-                Menu { stepActions(step,timed:when != nil) } label: {
-                    Image(systemName:"ellipsis").foregroundColor(.secondary).frame(width:22,height:24)
-                }.menuStyle(.borderlessButton).menuIndicator(.hidden).tint(Color.secondary.opacity(0.8))
-                    .frame(width:24,height:24)
-                    .accessibilityLabel("Subtask actions for " + title)
+            }
+            if compact && (when != nil || !meeting.links.isEmpty) {
+                HStack(spacing:8) { stepDetails(step,meeting,when) }.padding(.leading,22)
             }
         }.padding(.vertical,2).contextMenu { stepActions(step,timed:when != nil) }
+    }
+
+    @ViewBuilder func stepDetails(_ step: Subtask, _ meeting: MeetingText, _ when: Moment?) -> some View {
+        JoinButton(links:meeting.links,join:model.join)
+        if let when {
+            Button { model.offerStepCalendar(step,under:item.id) } label: {
+                Label(when.day == day ? when.time : (compact ? "\(when.day.dropFirst(5)) · \(when.time)" : "\(when.day) · \(when.time)"),systemImage:"calendar.badge.plus")
+                    .font(.system(size:12).monospacedDigit()).foregroundColor(.secondary).frame(height:24)
+            }.buttonStyle(.plain).help("Add to Calendar · " + when.label)
+                .accessibilityLabel("Add subtask to Calendar · " + when.label)
+        }
     }
 
     @ViewBuilder func stepActions(_ step: Subtask, timed: Bool) -> some View {
@@ -245,7 +312,7 @@ struct Row: View {
     var stepField: some View {
         let value = model.stepCapture(model.stepText,on:day)
         return VStack(alignment:.leading,spacing:3) {
-            HStack(spacing:10) {
+            HStack(spacing:compact ? 3 : 10) {
                 Image(systemName:model.editingStep == nil ? "plus" : "pencil").foregroundColor(Ink.orange).frame(width:18)
                 TextField("Add a subtask…",text:$model.stepText).textFieldStyle(.plain)
                     .font(.system(size:14)).focused(active,equals:.subtask(item.id)).onSubmit { model.saveStep() }
@@ -264,48 +331,65 @@ struct Row: View {
         }
     }
 
+    @ViewBuilder func taskDetails(_ meeting: MeetingText) -> some View {
+        if current {
+            Button { model.toggleNow(item.id) } label: {
+                Text("Now").font(.system(size:11,weight:.semibold)).foregroundColor(Ink.orange)
+                    .padding(.horizontal,6).frame(height:20).background(Ink.orange.opacity(0.11),in:Capsule())
+            }.buttonStyle(.plain).help("Clear Now · ⌘K").accessibilityLabel("Clear Now")
+        }
+        JoinButton(links:meeting.links,join:model.join)
+        if !item.subtasks.isEmpty {
+            Button { model.showSteps(item.id) } label: {
+                HStack(spacing:5) {
+                    Text("\(item.completedSteps)/\(item.subtasks.count)").monospacedDigit()
+                    Image(systemName:expanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size:9,weight:.semibold))
+                }.font(.system(size:12,weight:.medium))
+                    .foregroundColor(item.completedSteps == item.subtasks.count ? Ink.green : .secondary)
+                    .padding(.horizontal,7).frame(height:22).background(Ink.faint,in:Capsule())
+            }.buttonStyle(.plain).help(expanded ? "Collapse subtasks" : "Show subtasks")
+                .accessibilityLabel("\(item.completedSteps) of \(item.subtasks.count) subtasks complete")
+        }
+        if let clock = item.time {
+            Text(clock).font(.system(size:12).monospacedDigit()).foregroundColor(.secondary).frame(height:24)
+        }
+    }
+
     var parent: some View {
         let meeting = item.meeting
-        return HStack(alignment:.top,spacing:11) {
-            TaskCheck(done:item.done,title:meeting.title,parked:item.parked) { model.toggle(item.id) }
-            VStack(alignment:.leading,spacing:4) {
-                Text(meeting.title).font(.system(size:15,weight:.regular))
-                    .strikethrough(item.done).foregroundColor(item.open ? .primary : .secondary)
-                    .lineLimit(3).fixedSize(horizontal:false,vertical:true).frame(minHeight:24)
-                if !meeting.note.isEmpty && !item.done {
-                    HStack(alignment:.firstTextBaseline,spacing:5) {
-                        Image(systemName:"arrow.turn.down.right").font(.system(size:11,weight:.semibold)).foregroundColor(Ink.orange)
-                        Text(meeting.note).font(.system(size:13)).lineLimit(3)
-                            .fixedSize(horizontal:false,vertical:true).foregroundStyle(.secondary)
-                    }
+        return VStack(alignment:.leading,spacing:0) {
+            HStack(alignment:.top,spacing:compact ? 5 : 10) {
+                TaskCheck(done:item.done,title:meeting.title,parked:item.parked) {
+                    model.toggle(item.id,reduceMotion:reduceMotion)
                 }
-            }.frame(maxWidth:.infinity,alignment:.leading)
-            JoinButton(links:meeting.links,join:model.join)
-            if !item.subtasks.isEmpty {
-                Button { model.showSteps(item.id) } label: {
-                    HStack(spacing:5) {
-                        Text("\(item.completedSteps)/\(item.subtasks.count)").monospacedDigit()
-                        Image(systemName:expanded ? "chevron.down" : "chevron.right")
-                            .font(.system(size:9,weight:.semibold))
-                    }.font(.system(size:12,weight:.medium))
-                        .foregroundColor(item.completedSteps == item.subtasks.count ? Ink.green : .secondary)
-                        .padding(.horizontal,7).frame(height:22).background(Ink.faint,in:Capsule())
-                }.buttonStyle(.plain).help(expanded ? "Collapse subtasks" : "Show subtasks")
-                    .accessibilityLabel("\(item.completedSteps) of \(item.subtasks.count) subtasks complete")
+                VStack(alignment:.leading,spacing:4) {
+                    Text(meeting.title).font(.system(size:compact ? 13.5 : 15,weight:current ? .medium : .regular))
+                        .strikethrough(striking).foregroundColor(item.open ? .primary : .secondary)
+                        .lineLimit(3).fixedSize(horizontal:false,vertical:true).frame(minHeight:24)
+                    if !meeting.note.isEmpty && !item.done {
+                        HStack(alignment:.firstTextBaseline,spacing:5) {
+                            Image(systemName:"arrow.turn.down.right").font(.system(size:11,weight:.semibold)).foregroundColor(Ink.orange)
+                            Text(meeting.note).font(.system(size:compact ? 12 : 13)).lineLimit(3)
+                                .fixedSize(horizontal:false,vertical:true).foregroundStyle(.secondary)
+                        }
+                    }
+                }.frame(maxWidth:.infinity,alignment:.leading)
+                if !compact { taskDetails(meeting) }
+                HStack(spacing:compact ? 0 : 4) {
+                    RowAction(symbol:"plus",label:"Add subtask · ⌘↩",compact:compact) { model.beginStep(item.id) }
+                    RowAction(symbol:"trash",label:"Delete task · " + meeting.title,compact:compact) { model.remove(item.id) }
+                    Menu { actions } label: {
+                        Image(systemName:"ellipsis").foregroundColor(.secondary).frame(width:22,height:24).contentShape(Rectangle())
+                    }.menuStyle(.borderlessButton).menuIndicator(.hidden).tint(Color.secondary.opacity(0.8))
+                        .frame(width:compact ? 21 : 24,height:24).help("Task actions").accessibilityLabel("Task actions for " + meeting.title)
+                }
             }
-            if let clock = item.time {
-                Text(clock).font(.system(size:12).monospacedDigit()).foregroundColor(.secondary).frame(height:24)
-            }
-            HStack(spacing:4) {
-                RowAction(symbol:"plus",label:"Add subtask · ⌘↩") { model.beginStep(item.id) }
-                RowAction(symbol:"trash",label:"Delete task · " + meeting.title) { model.remove(item.id) }
-                Menu { actions } label: {
-                    Image(systemName:"ellipsis").foregroundColor(.secondary).frame(width:22,height:24).contentShape(Rectangle())
-                }.menuStyle(.borderlessButton).menuIndicator(.hidden).tint(Color.secondary.opacity(0.8))
-                    .frame(width:24,height:24).help("Task actions")
+            if compact && (current || !meeting.links.isEmpty || !item.subtasks.isEmpty || item.time != nil) {
+                HStack(spacing:7) { taskDetails(meeting) }.padding(.leading,23)
             }
         }
-        .padding(.horizontal,11).padding(.vertical,meeting.note.isEmpty || item.done ? 8 : 10)
+        .padding(.horizontal,compact ? 3 : 11).padding(.vertical,compact ? 4 : (meeting.note.isEmpty || item.done ? 8 : 10))
         .background(selected || target ? Ink.orange.opacity(0.11) : (hovered ? Ink.faint : .clear),in:RoundedRectangle(cornerRadius:10))
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
@@ -316,12 +400,26 @@ struct Row: View {
     }
 }
 
+// The text carries both axes, so priorities are readable without color.
+private extension Quadrant {
+    func tint(dark: Bool) -> Color {
+        switch self {
+        case .both: return dark ? Color(red:1,green:0.64,blue:0.55) : Color(red:0.65,green:0.23,blue:0.15)
+        case .important: return dark ? Color(red:0.51,green:0.86,blue:0.75) : Color(red:0.07,green:0.43,blue:0.35)
+        case .urgent: return dark ? Color(red:1,green:0.79,blue:0.41) : Color(red:0.55,green:0.35,blue:0.045)
+        case .neither: return dark ? Color(red:0.67,green:0.76,blue:0.94) : Color(red:0.29,green:0.37,blue:0.53)
+        }
+    }
+}
+
 struct Panel: View {
     @ObservedObject var m: Model
     @FocusState private var active: Field?
     @Environment(\.colorScheme) var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var frames: [ListRegion:CGRect] = [:]
     @GestureState private var dragging: RowDrag?
+    @State private var dragSource: UUID?
     #if DEBUG
     var sampleDrag: RowDrag? = nil
     #endif
@@ -378,7 +476,7 @@ struct Panel: View {
                 Sunrise().frame(width:34,height:34)
                 Text(title).font(.system(size:31,weight:.semibold,design:.serif)).tracking(-0.7).lineLimit(1).minimumScaleFactor(0.75)
                 Spacer()
-                if m.page != m.today { Button("Today") { m.go(m.today) }.buttonStyle(.plain).foregroundColor(Ink.orange) }
+                viewSwitch
                 Icon("chevron.left","Previous day") { m.go(Day.offset(m.page,-1)) }
                 Icon("chevron.right","Next day") { m.go(Day.offset(m.page,1)) }
                 Divider().frame(height:16)
@@ -396,6 +494,10 @@ struct Panel: View {
                         VStack(alignment:.leading,spacing:0) {
                             if m.page == m.today && !m.pending.isEmpty { triage }
                             HStack {
+                                if m.page != m.today {
+                                    Button("Today") { m.go(m.today) }.buttonStyle(.plain).foregroundColor(Ink.orange)
+                                    Divider().frame(height:12)
+                                }
                                 Text(Day.label(m.page,year: m.page.prefix(4) != m.today.prefix(4))).font(.system(size:13,weight:.semibold))
                                 Spacer()
                                 if !m.todayEntries.isEmpty {
@@ -403,17 +505,14 @@ struct Panel: View {
                                     Text("\(n) of \(m.todayEntries.count)").monospacedDigit()
                                     ProgressView(value: Double(n), total:Double(m.todayEntries.count))
                                         .progressViewStyle(.linear).tint(Ink.green).frame(width:58)
+                                        .animation(reduceMotion ? nil : .easeInOut(duration:0.23),value:n)
                                 }
                             }.foregroundColor(.secondary).font(.system(size:12))
                                 .padding(.horizontal,11).padding(.vertical,12)
-                                .background(zone?.day == m.page && zone?.before == nil ? Ink.orange.opacity(0.1) : .clear)
-                            if m.todayEntries.isEmpty {
-                                VStack(spacing:7) {
-                                    Text("A little room to think.").font(.system(size:18,design:.serif))
-                                    Text("Add a task above, or pull one up from Later.").foregroundColor(.secondary)
-                                }.frame(maxWidth:.infinity).padding(.vertical,35)
-                            }
-                            ForEach(m.todayEntries) { item in row(item,m.page,zone?.before) }
+                                .background(zone?.day == m.page && zone?.before == nil && zone?.quadrant == nil ? Ink.orange.opacity(0.1) : .clear)
+                                .listRegion(.date)
+                            dayContent(zone)
+                            if !m.doneEntries.isEmpty { doneSection }
                             VStack(alignment:.leading,spacing:0) {
                                 Divider().opacity(0.65).padding(.horizontal,10).padding(.top,14)
                                 Button { m.showLater.toggle() } label: {
@@ -439,6 +538,7 @@ struct Panel: View {
                             .background(overLater ? Ink.orange.opacity(0.09) : .clear,in:RoundedRectangle(cornerRadius:10))
                             .listRegion(.later)
                         }.padding(.horizontal,17)
+                            .background(DragScroller(direction:scrollDirection(size)).allowsHitTesting(false))
                     }
                     .coordinateSpace(name:"list")
                     .onPreferenceChange(ListFrames.self) { frames = $0 }
@@ -474,9 +574,102 @@ struct Panel: View {
         }
     }
 
-    func row(_ item: Entry, _ day: String, _ before: UUID?) -> some View {
+    var viewSwitch: some View {
+        HStack(spacing:1) {
+            ForEach([false,true],id:\.self) { matrix in
+                let name = matrix ? "Matrix" : "List"
+                Button { m.displayMatrix(matrix) } label: {
+                    Text(name).font(.system(size:12,weight:.medium))
+                        .foregroundColor(m.matrix == matrix ? .primary : .secondary)
+                        .padding(.horizontal,10).frame(height:24)
+                        .background(m.matrix == matrix ? paper : .clear,in:RoundedRectangle(cornerRadius:6))
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).help(name + (matrix ? " · ⌘2" : " · ⌘1"))
+                    .accessibilityAddTraits(m.matrix == matrix ? .isSelected : [])
+            }
+        }.padding(3).background(Ink.faint,in:RoundedRectangle(cornerRadius:8)).fixedSize()
+    }
+
+    @ViewBuilder func dayContent(_ zone: DropZone?) -> some View {
+        let rows = m.activeEntries
+        if m.matrix {
+            let loose = rows.filter { $0.quadrant == nil }
+            if !loose.isEmpty {
+                VStack(alignment:.leading,spacing:0) {
+                    HStack {
+                        Text("Unsorted").fontWeight(.semibold)
+                        Spacer()
+                        Text("Drag to a quadrant").font(.caption)
+                    }.foregroundColor(.secondary).padding(.horizontal,11).padding(.vertical,4)
+                    ForEach(loose) { item in row(item,m.page,zone?.before) }
+                }.padding(.bottom,5).listRegion(.quadrant(nil))
+            }
+            VStack(spacing:9) {
+                matrixPair(.both,.important,rows,zone)
+                matrixPair(.urgent,.neither,rows,zone)
+            }.padding(.horizontal,5)
+        } else if m.todayEntries.isEmpty {
+            VStack(spacing:7) {
+                Text("A little room to think.").font(.system(size:18,design:.serif))
+                Text("Add a task above, or pull one up from Later.").foregroundColor(.secondary)
+            }.frame(maxWidth:.infinity).padding(.vertical,35)
+        } else {
+            ForEach(rows) { item in row(item,m.page,zone?.before) }
+        }
+    }
+
+    func matrixPair(_ left: Quadrant, _ right: Quadrant, _ rows: [Entry], _ zone: DropZone?) -> some View {
+        HStack(alignment:.top,spacing:9) {
+            quadrant(left,rows,zone)
+            quadrant(right,rows,zone)
+        }.fixedSize(horizontal:false,vertical:true)
+    }
+
+    func quadrant(_ q: Quadrant, _ rows: [Entry], _ zone: DropZone?) -> some View {
+        let color = q.tint(dark:theme == .dark)
+        let accepting = zone?.day == m.page && zone?.quadrant == q
+        let items = rows.filter { $0.quadrant == q }
+        let shape = RoundedRectangle(cornerRadius:12,style:.continuous)
+        return VStack(alignment:.leading,spacing:1) {
+            Text(q.label).font(.system(size:12.5,weight:.semibold)).foregroundColor(color)
+                .padding(.leading,4).padding(.bottom,5).lineLimit(1).minimumScaleFactor(0.9)
+            ForEach(items) { item in row(item,m.page,zone?.before,compact:true) }
+            if items.isEmpty {
+                Text(accepting ? "Drop here" : "—").font(.system(size:13))
+                    .foregroundColor(accepting ? color : Color.secondary.opacity(0.65))
+                    .padding(.leading,5).frame(height:32)
+            }
+        }.padding(.horizontal,8).padding(.vertical,10)
+            .frame(maxWidth:.infinity,minHeight:86,maxHeight:.infinity,alignment:.topLeading)
+            .background(color.opacity(accepting ? 0.17 : theme == .dark ? 0.10 : 0.072),in:shape)
+            .overlay(shape.strokeBorder(color.opacity(accepting ? 0.7 : 0),lineWidth:1.4))
+            .listRegion(.quadrant(q))
+    }
+
+    var doneSection: some View {
+        VStack(alignment:.leading,spacing:0) {
+            Divider().opacity(0.65).padding(.horizontal,10).padding(.top,13)
+            Button { m.toggleDoneSection() } label: {
+                HStack(spacing:8) {
+                    Image(systemName:m.showDone ? "chevron.down" : "chevron.right").font(.system(size:10,weight:.bold)).frame(width:11)
+                    Text("Done").fontWeight(.semibold)
+                    Text("\(m.doneEntries.count)").font(.system(size:12)).monospacedDigit()
+                    Spacer()
+                }.foregroundColor(Quadrant.important.tint(dark:theme == .dark))
+                    .padding(.horizontal,11).padding(.vertical,11).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            if m.showDone {
+                ForEach(m.doneEntries) { item in row(item,m.page,nil) }
+            }
+        }.listRegion(.done)
+    }
+
+    func row(_ item: Entry, _ day: String, _ before: UUID?, compact: Bool = false) -> some View {
         Row(model:m,item:item,day:day,active:$active,target:before == item.id && drag?.id != item.id,
-            lifted:drag?.id == item.id).id(item.id)
+            lifted:drag?.id == item.id,compact:compact).id(item.id)
+            .transition(reduceMotion ? .identity : .asymmetric(
+                insertion:.offset(y:-8).combined(with:.opacity),
+                removal:.offset(y:8).combined(with:.opacity)))
     }
 
     func rowAt(_ point: CGPoint) -> UUID? {
@@ -491,27 +684,48 @@ struct Panel: View {
         return frame.minY + 48 > size.height
     }
 
-    func destination(_ point: CGPoint, _ size: CGSize) -> (day:String,before:UUID?)? {
+    func scrollDirection(_ size: CGSize) -> CGFloat {
+        guard let point = dragging?.point, CGRect(origin:.zero,size:size).contains(point) else { return 0 }
+        if point.y < 26 { return -1 }
+        let edge = size.height - (pinnedLater(size) ? 44 : 0)
+        return point.y < edge && point.y >= edge-30 ? 1 : 0
+    }
+
+    func destination(_ point: CGPoint, _ size: CGSize) -> DropZone? {
         guard CGRect(origin:.zero,size:size).contains(point), let later = frames[.later] else { return nil }
-        if pinnedLater(size) && point.y >= size.height - 44 { return (Day.later,nil) }
+        if pinnedLater(size) && point.y >= size.height - 44 { return DropZone(day:Day.later) }
+        if frames[.done]?.contains(point) == true { return nil }
         let day = point.y >= later.minY ? Day.later : m.page
-        if let target = rowAt(point), m.plan.day(of:target) == day,
-           let rect = frames[.row(target)], point.y > rect.midY,
-           let rows = m.plan.pages[day], let i = rows.firstIndex(where:{ $0.id == target }) {
-            return (day,rows.dropFirst(i+1).first?.id)
+        var result = DropZone(day:day)
+        var rows = day == Day.later ? m.later : m.activeEntries
+        if m.matrix && day == m.page {
+            result.quadrant = Quadrant.allCases.first { frames[.quadrant($0)]?.contains(point) == true }
+            // Releasing over a gutter between quadrants must not clear a priority.
+            guard result.quadrant != nil || frames[.date]?.contains(point) == true ||
+                  frames[.quadrant(nil)]?.contains(point) == true else { return nil }
+            rows = rows.filter { $0.quadrant == result.quadrant }
         }
-        return (day,rowAt(point))
+        if let target = rowAt(point), let i = rows.firstIndex(where:{ $0.id == target }),
+           let rect = frames[.row(target)] {
+            result.before = point.y > rect.midY ? rows.dropFirst(i+1).first?.id : target
+        }
+        return result
     }
 
     func rowDrag(_ size: CGSize) -> some Gesture {
         DragGesture(minimumDistance:5,coordinateSpace:.named("list"))
             .updating($dragging) { value, state, _ in
-                guard let id = state?.id ?? rowAt(value.startLocation) else { return }
+                guard let id = state?.id ?? rowAt(value.startLocation), m.plan.entry(id)?.done == false else { return }
                 state = RowDrag(id:id,point:value.location)
             }
+            .onChanged { value in
+                dragSource = dragging?.id ?? rowAt(value.startLocation)
+            }
             .onEnded { value in
-                guard let id = rowAt(value.startLocation), let zone = destination(value.location,size) else { return }
-                _ = m.drop(id,before:zone.before,on:zone.day)
+                defer { dragSource = nil }
+                guard let id = dragSource ?? rowAt(value.startLocation), m.plan.entry(id)?.done == false,
+                      let zone = destination(value.location,size) else { return }
+                _ = m.drop(id,before:zone.before,on:zone.day,quadrant:zone.quadrant)
             }
     }
 
@@ -618,8 +832,11 @@ struct Panel: View {
                 Spacer()
                 if m.selected != nil && m.focus == nil {
                     Text("Space  Done").help("Check or reopen")
+                    if let id = m.selected, m.page == m.today, m.todayEntries.contains(where:{ $0.id == id && $0.open }) {
+                        Button("⌘K  Now") { m.toggleNow(id) }.buttonStyle(.plain)
+                    }
                     Button("⌘R  Note") { if let id = m.selected, let t = m.plan.entry(id) { m.edit(t,field:.note) } }.buttonStyle(.plain)
-                    Text("⌘→  Next day")
+                    if m.page != m.today { Text("⌘→  Next day") }
                 } else { Text("↑ ↓  Select"); Text("⌘N  Add") }
                 Text(m.stepParent != nil ? "esc  Close" : m.offer != nil ? "esc  Skip" : "esc  Hide")
             } else {
@@ -722,7 +939,7 @@ struct Panel: View {
                     preference("Automatically bring unfinished tasks to today",value:m.autoCarry,update:m.setAuto)
                     Divider()
                     Text("Shortcuts").font(.headline)
-                    Text("⌘↩   Add subtask to selected task\n⌘E   Edit       ⌘R   Leave a note       ⌘F   Search\n⌘↑ / ↓   Reorder       ⌘L   Later       ⌘←   Today\n⌘⌫   Delete       ⌘Z   Undo       ← / →   Browse days")
+                    Text("⌘1   List       ⌘2   Matrix       ⌘K   Set or clear Now\n⌘↩   Add subtask to selected task\n⌘E   Edit       ⌘R   Leave a note       ⌘F   Search\n⌘↑ / ↓   Reorder       ⌘L   Later       ⌘←   Today\n⌘⌫   Delete       ⌘Z   Undo       ← / →   Browse days")
                         .lineSpacing(6).foregroundColor(.secondary)
                     Text("Try “Call Jo tomorrow UK time 3pm” or “买咖啡 明天”. Calendar is optional. Start with \\ to keep the entire title.").fixedSize(horizontal:false,vertical:true)
                 }.padding(.vertical,3).padding(.trailing,4)

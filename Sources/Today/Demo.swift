@@ -18,7 +18,8 @@ private final class DemoCalendar: CalendarWriter {
 enum Demo {
     static func render(into folder: URL) throws {
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
-        NSApp.appearance = NSAppearance(named:.aqua)
+        let dark = ProcessInfo.processInfo.environment["TODAY_DEMO_DARK"] == "1"
+        NSApp.appearance = NSAppearance(named:dark ? .darkAqua : .aqua)
         let calendar = DemoCalendar()
         let m = Model(book:nil,now:"2026-05-11",calendar:calendar)
         m.shortcut = .optionSpace
@@ -31,6 +32,10 @@ enum Demo {
         m.plan = Plan([m.today:[article,ticket,copy,groceries],Day.later:[Entry("Try the new bike route"),Entry("Replant basil")],
                        "2026-05-07":[Entry("Choose cover photos",done:true), Entry("Plan the north trail walk",done:true)],
                        "2026-05-09":[Entry("Scan the negatives",done:true)]])
+        m.plan.change(article.id) { $0.quadrant = .important }
+        m.plan.change(ticket.id) { $0.quadrant = .urgent }
+        m.plan.change(copy.id) { $0.quadrant = .both }
+        m.plan.change(groceries.id) { $0.quadrant = .neither }
         let size = NSSize(width:Panel.width,height:Panel.height)
         let rect = CGRect(origin:.zero,size:size)
         let host = NSHostingView(rootView:Panel(m:m))
@@ -84,7 +89,7 @@ enum Demo {
             label.draw(at:NSPoint(x:start+extra,y:34))
             NSGraphicsContext.restoreGraphicsState()
             frames.append((bitmap.cgImage!,seconds))
-            if [1,4,5,6,9,10,11,14,15,16,17,18,19,20].contains(frames.count) {
+            if frames.count <= 40 {
                 try? bitmap.representation(using:.png,properties:[:])?.write(to:folder.appendingPathComponent("preview-\(frames.count).png"))
             }
         }
@@ -93,6 +98,26 @@ enum Demo {
         m.input = "Send the draft"
         snap("A title is enough.",1.05)
         m.add()
+        let draft = m.todayEntries.last!
+        m.displayMatrix(true)
+        snap("Sort by importance and urgency when it helps.",2.0,"⌘ 2")
+        for (x,y) in [(120,100),(131,130),(152,158)] {
+            host.rootView = Panel(m:m,sampleDrag:RowDrag(id:draft.id,point:CGPoint(x:x,y:y)))
+            snap("Drag into any quadrant.",y == 158 ? 0.78 : 0.14)
+        }
+        host.rootView = Panel(m:m)
+        precondition(m.drop(draft.id,before:nil,on:m.page,quadrant:.both))
+        m.toggleNow(draft.id)
+        m.selected = nil
+        snap("Pick one task for Now.",2.0,"⌘ K")
+        m.displayMatrix(false)
+        snap("It stays at the top of your list.",1.35,"⌘ 1")
+        m.toggle(draft.id)
+        snap("Check it off.",0.55)
+        m.finishCompletion(draft.id)
+        m.selected = nil
+        snap("Done keeps today's progress in sight.",1.8)
+        m.toggleDoneSection()
         m.beginStep(article.id)
         m.stepText = "Choose three photos"
         snap("Break a task into steps.",1.25,"⌘ Return")
@@ -106,9 +131,9 @@ enum Demo {
         snap("Check off one step at a time.",1.35)
         m.showSteps(article.id)
         snap("Fold the details away.",1.25)
-        for (x,y) in [(160,168),(186,211),(207,257),(230,301)] {
+        for (x,y) in [(160,168),(186,211),(207,257),(230,291)] {
             host.rootView = Panel(m:m,sampleDrag:RowDrag(id:groceries.id,point:CGPoint(x:x,y:y)))
-            snap("Drag a task into Later.",y == 301 ? 1.0 : 0.18)
+            snap("Drag a task into Later.",y == 291 ? 1.0 : 0.18)
         }
         host.rootView = Panel(m:m)
         precondition(m.drop(groceries.id,before:nil,on:Day.later))

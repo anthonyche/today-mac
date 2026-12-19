@@ -24,6 +24,11 @@ final class Model: ObservableObject {
     @Published var page: String
     @Published var mode = Mode.list
     @Published var showLater = false
+    @Published var matrix = false
+    @Published var showDone = true
+    @Published private(set) var settling = Set<UUID>()
+    private var finishingNow: UUID?
+    private var completions = [UUID:DispatchWorkItem]()
     @Published var selected: UUID?
     @Published var input = ""
     @Published var expanded = Set<UUID>()
@@ -81,7 +86,55 @@ final class Model: ObservableObject {
 
     var todayEntries: [Entry] { plan.pages[page, default:[]] }
     var later: [Entry] { plan.pages[Day.later, default:[]] }
-    var visible: [Entry] { todayEntries + (showLater ? later : []) }
+    var activeEntries: [Entry] {
+        var rows = todayEntries.filter { !$0.done || settling.contains($0.id) }
+        if !matrix, page == today, let i = rows.firstIndex(where:\.isNow) ?? rows.firstIndex(where:{ $0.id == finishingNow }) {
+            let current = rows.remove(at:i)
+            rows.insert(current,at:0)
+        }
+        return rows
+    }
+
+    var doneEntries: [Entry] {
+        todayEntries.filter { $0.done && !settling.contains($0.id) }
+            .sorted { ($0.completionOrder ?? 0) > ($1.completionOrder ?? 0) }
+    }
+
+    var visible: [Entry] {
+        let rows = activeEntries
+        var result = matrix ? rows.filter { $0.quadrant == nil } : rows
+        if matrix {
+            for q in Quadrant.allCases { result += rows.filter { $0.quadrant == q } }
+        }
+        if showDone { result += doneEntries }
+        if showLater { result += later }
+        return result
+    }
+
+    func displayMatrix(_ enabled: Bool) {
+        matrix = enabled
+        if let id = stepParent ?? selected { scrollTarget = id }
+    }
+
+    func toggleDoneSection() {
+        if showDone, let id = stepParent, plan.entry(id)?.done == true {
+            if !stepText.isEmpty { flash("Save or cancel the subtask first."); return }
+            cancelStep()
+        }
+        showDone.toggle()
+        if !showDone, let id = selected, plan.entry(id)?.done == true { selected = nil }
+    }
+
+    func toggleNow(_ id: UUID) {
+        guard plan.day(of:id) == today, plan.entry(id)?.open == true else { return }
+        if commit({ $0.toggleNow(id,today:today) }) { scrollTarget = id }
+    }
+
+    func prioritize(_ id: UUID, _ quadrant: Quadrant?) {
+        guard plan.entry(id)?.done == false else { return }
+        if commit({ $0.change(id) { $0.quadrant = quadrant } }) { scrollTarget = id }
+    }
+
     var pending: [Entry] { plan.unfinished(before:today) }
 
     func flash(_ text: String, undoRemoval: Bool = false) {
@@ -98,7 +151,7 @@ final class Model: ObservableObject {
 
     func todayChanged(_ key: String) {
         guard key != today else { return }
-        if page == today { page = key; selected = nil }
+        if page == today { page = key; selected = nil; finishAll() }
         today = key
     }
 
@@ -219,6 +272,10 @@ final class Model: ObservableObject {
     }
 
     private func reconcile() {
+        for id in settling where plan.day(of:id) != page || plan.entry(id)?.done != true {
+            finishCompletion(id)
+        }
+        if let selected, plan.entry(selected) == nil { self.selected = nil }
         // A visible Undo must always refer to the latest removal.
         if canUndoRemoval { notice = ""; canUndoRemoval = false }
         if let offer, !offer.matches(plan) { self.offer = nil }
@@ -365,6 +422,7 @@ final class Model: ObservableObject {
 
     func go(_ day: String) {
         skipCalendar()
+        finishAll()
         cancelStep()
         mode = .list
         page = day
@@ -387,11 +445,38 @@ final class Model: ObservableObject {
         }
     }
 
-    func toggle(_ id: UUID) {
-        if commit({ $0.change(id) { $0.done.toggle(); $0.parked = false } }) {
-            selected = id
-            focus = nil
+    // Save on click. Only the visual regrouping waits for the checkmark.
+    func toggle(_ id: UUID, reduceMotion: Bool = false) {
+        guard let item = plan.entry(id), let day = plan.day(of:id) else { return }
+        let animate = !item.done && day == page && !reduceMotion
+        if animate {
+            if item.isNow { finishingNow = id }
+            settling.insert(id)
         }
+        guard commit({ $0.toggleDone(id) }) else { finishCompletion(id); return }
+        selected = id
+        focus = nil
+        if day == Day.later { return }
+        if item.done { scrollTarget = id; return }
+        if stepParent == id { showDone = true }
+        if animate {
+            let work = DispatchWorkItem { [weak self] in
+                withAnimation(.easeInOut(duration:0.23)) { self?.finishCompletion(id) }
+            }
+            completions[id] = work
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.50,execute:work)
+        } else if !showDone { selected = nil }
+    }
+
+    func finishCompletion(_ id: UUID) {
+        completions.removeValue(forKey:id)?.cancel()
+        if finishingNow == id { finishingNow = nil }
+        settling.remove(id)
+        if selected == id && !showDone && plan.entry(id)?.done == true { selected = nil }
+    }
+
+    private func finishAll() {
+        for id in settling { finishCompletion(id) }
     }
 
     @discardableResult
@@ -408,16 +493,37 @@ final class Model: ObservableObject {
         return false
     }
 
-    func drop(_ id: UUID, before target: UUID?, on day: String) -> Bool {
+    func drop(_ id: UUID, before target: UUID?, on day: String, quadrant: Quadrant? = nil) -> Bool {
         guard let origin = plan.day(of:id), target != id, day == Day.later || day == page,
               target == nil || target.flatMap({ plan.day(of:$0) }) == day else { return false }
-        // Compute the insertion point after removing the source row.
+        if matrix && day == page {
+            guard plan.entry(id)?.done == false else { return false }
+            if let target, plan.entry(target)?.quadrant != quadrant { return false }
+        }
         let remaining = plan.pages[day,default:[]].filter { $0.id != id }
         let index = remaining.firstIndex { $0.id == target }
-        guard move(id,to:day,at:index) else { return false }
+        // A transfer from Later and its priority change share one save and Undo.
+        guard commit({ next in
+            next.move(id,to:day,at:index)
+            if matrix && day == page { next.change(id) { $0.quadrant = quadrant } }
+        }) else { return false }
+        focus = nil
+        selected = origin == day ? id : nil
         if day == Day.later { showLater = true }
         if origin != day { scrollTarget = id }
         return true
+    }
+
+    func nudge(_ id: UUID, by offset: Int) {
+        guard let day = plan.day(of:id), let entry = plan.entry(id), !entry.done else { return }
+        let rows = day == Day.later ? later : activeEntries.filter {
+            (!matrix || $0.quadrant == entry.quadrant) && (matrix || page != today || !$0.isNow)
+        }
+        guard let from = rows.firstIndex(where:{ $0.id == id }), rows.indices.contains(from+offset) else { return }
+        let before = offset < 0 ? from-1 : from+2
+        if drop(id,before:rows.indices.contains(before) ? rows[before].id : nil,on:day,quadrant:entry.quadrant) {
+            scrollTarget = id
+        }
     }
 
     func remove(_ id: UUID) {
@@ -468,6 +574,7 @@ final class Model: ObservableObject {
             expanded.insert(item.id)
         }
         if day == Day.later { showLater = true }
+        if item.done { showDone = true }
         selected = item.id
         DispatchQueue.main.async { self.scrollTarget = item.id }
     }
@@ -523,6 +630,7 @@ final class Model: ObservableObject {
         }
         if mode != .list { return false }
         if f == .command {
+            if key == "1" || key == "2" { displayMatrix(key == "2"); return true }
             if key == "f" { find(); return true }
             if key == "n" { selected = nil; focus = .add; return true }
             if key == "," { mode = .settings; focus = nil; return true }
@@ -532,20 +640,20 @@ final class Model: ObservableObject {
         if f.isEmpty {
             if [125,126].contains(code) { step(code == 125 ? 1 : -1); return true }
             if code == 36 { focus = .add; selected = nil; return true }
-            if code == 49, let id = selected { toggle(id); return true }
+            if code == 49, let id = selected { toggle(id,reduceMotion:NSWorkspace.shared.accessibilityDisplayShouldReduceMotion); return true }
             if code == 123 || code == 124 { go(Day.offset(page,code == 123 ? -1 : 1)); return true }
         }
         if f == .command, let id = selected, let entry = plan.entry(id) {
             switch code {
             case 125,126:
-                commit { $0.reorder(id,by:code == 125 ? 1 : -1) }
-                scrollTarget = id
+                nudge(id,by:code == 125 ? 1 : -1)
             case 124: move(id,to:Day.offset(page,1))
             case 123: move(id,to:today)
             case 36: beginStep(id)
             case 51: remove(id)
             default:
-                if key == "r" { edit(entry, field:.note) }
+                if key == "k" { toggleNow(id) }
+                else if key == "r" { edit(entry, field:.note) }
                 else if key == "e" { edit(entry) }
                 else if key == "l" { move(id,to:Day.later) }
                 else { return false }
