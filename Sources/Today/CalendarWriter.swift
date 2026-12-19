@@ -12,6 +12,13 @@ struct CalendarOffer: Equatable {
         let text: String
     }
     var step: StepSource?
+    let links: [MeetingLink]
+    var includeLink = false
+    var linkIndex = 0
+    var eventURL: URL? {
+        guard includeLink, links.indices.contains(linkIndex) else { return nil }
+        return links[linkIndex].url
+    }
     var minutes = 30
     var end: Date { moment.start.addingTimeInterval(Double(minutes)*60) }
 
@@ -22,7 +29,9 @@ struct CalendarOffer: Equatable {
             return current.title == step.text
         }
         guard let entry = plan.entry(id) else { return false }
-        return plan.day(of:id) == moment.day && entry.time == moment.time && entry.title == title
+        let current = entry.meeting
+        return plan.day(of:id) == moment.day && entry.time == moment.time &&
+               current.title == title && current.links == links
     }
 }
 
@@ -71,14 +80,21 @@ final class SystemCalendar: CalendarWriter {
         }
     }
 
-    func save(_ offer: CalendarOffer) throws {
-        guard let calendar = store.defaultCalendarForNewEvents else { throw Failure.unavailable }
+    // Creating a draft alone never reads or saves an event.
+    static func makeEvent(_ offer: CalendarOffer, in store: EKEventStore) -> EKEvent {
         let event = EKEvent(eventStore:store)
-        event.calendar = calendar
         event.title = offer.title
         event.startDate = offer.moment.start
         event.endDate = offer.end
         event.timeZone = offer.moment.zone
+        event.url = offer.eventURL
+        return event
+    }
+
+    func save(_ offer: CalendarOffer) throws {
+        guard let calendar = store.defaultCalendarForNewEvents else { throw Failure.unavailable }
+        let event = Self.makeEvent(offer,in:store)
+        event.calendar = calendar
         try store.save(event,span:.thisEvent,commit:true)
     }
 }

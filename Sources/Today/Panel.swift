@@ -114,6 +114,37 @@ struct RowDrag {
     let point: CGPoint
 }
 
+private struct JoinButton: View {
+    let links: [MeetingLink]
+    let join: (MeetingLink) -> Void
+
+    private var label: some View {
+        HStack(spacing:3) {
+            Text("Join")
+            Image(systemName:"arrow.up.right").font(.system(size:10,weight:.semibold))
+        }.font(.system(size:12,weight:.medium)).foregroundColor(.accentColor)
+            .frame(height:24).fixedSize().contentShape(Rectangle())
+    }
+
+    var body: some View {
+        if let link = links.first {
+            if links.count == 1 {
+                Button { join(link) } label: { label }
+                    .buttonStyle(.plain).help("Open \(link.provider) · \(link.url.host ?? "")")
+                    .accessibilityLabel("Join \(link.provider) meeting")
+            } else {
+                Menu {
+                    ForEach(links.indices,id:\.self) { i in
+                        Button("\(i+1) · \(links[i].provider)") { join(links[i]) }
+                    }
+                } label: { label }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("Choose a meeting to join")
+            }
+        }
+    }
+}
+
 struct Row: View {
     @ObservedObject var model: Model
     let item: Entry
@@ -174,15 +205,17 @@ struct Row: View {
     func stepRow(_ step: Subtask) -> some View {
         let value = model.stepCapture(step.title,on:day)
         let when = value?.issue == nil ? value?.moment : nil
-        let title = when == nil ? step.title : (value?.entry.title ?? step.title)
+        let meeting = MeetingText(when == nil ? step.title : (value?.entry.title ?? step.title))
+        let title = meeting.title
         return HStack(alignment:.top,spacing:10) {
             TaskCheck(done:step.done,title:title,size:15) { model.changeStep(item.id,step.id) }
             Text(title).font(.system(size:14)).strikethrough(step.done)
                 .foregroundColor(step.done ? .secondary : .primary)
                 .fixedSize(horizontal:false,vertical:true).frame(minHeight:24)
                 .frame(maxWidth:.infinity,alignment:.leading)
-                .contentShape(Rectangle()).help(step.title)
+                .contentShape(Rectangle()).help(title)
                 .onTapGesture(count:2) { model.beginStep(item.id,editing:step) }
+            JoinButton(links:meeting.links,join:model.join)
             if let when {
                 Button { model.offerStepCalendar(step,under:item.id) } label: {
                     Label(when.day == day ? when.time : "\(when.day) · \(when.time)",systemImage:"calendar.badge.plus")
@@ -232,20 +265,22 @@ struct Row: View {
     }
 
     var parent: some View {
-        HStack(alignment:.top,spacing:11) {
-            TaskCheck(done:item.done,title:item.title,parked:item.parked) { model.toggle(item.id) }
+        let meeting = item.meeting
+        return HStack(alignment:.top,spacing:11) {
+            TaskCheck(done:item.done,title:meeting.title,parked:item.parked) { model.toggle(item.id) }
             VStack(alignment:.leading,spacing:4) {
-                Text(item.title).font(.system(size:15,weight:.regular))
+                Text(meeting.title).font(.system(size:15,weight:.regular))
                     .strikethrough(item.done).foregroundColor(item.open ? .primary : .secondary)
                     .lineLimit(3).fixedSize(horizontal:false,vertical:true).frame(minHeight:24)
-                if !item.note.isEmpty && !item.done {
+                if !meeting.note.isEmpty && !item.done {
                     HStack(alignment:.firstTextBaseline,spacing:5) {
                         Image(systemName:"arrow.turn.down.right").font(.system(size:11,weight:.semibold)).foregroundColor(Ink.orange)
-                        Text(item.note).font(.system(size:13)).lineLimit(3)
+                        Text(meeting.note).font(.system(size:13)).lineLimit(3)
                             .fixedSize(horizontal:false,vertical:true).foregroundStyle(.secondary)
                     }
                 }
             }.frame(maxWidth:.infinity,alignment:.leading)
+            JoinButton(links:meeting.links,join:model.join)
             if !item.subtasks.isEmpty {
                 Button { model.showSteps(item.id) } label: {
                     HStack(spacing:5) {
@@ -263,21 +298,21 @@ struct Row: View {
             }
             HStack(spacing:4) {
                 RowAction(symbol:"plus",label:"Add subtask · ⌘↩") { model.beginStep(item.id) }
-                RowAction(symbol:"trash",label:"Delete task · " + item.title) { model.remove(item.id) }
+                RowAction(symbol:"trash",label:"Delete task · " + meeting.title) { model.remove(item.id) }
                 Menu { actions } label: {
                     Image(systemName:"ellipsis").foregroundColor(.secondary).frame(width:22,height:24).contentShape(Rectangle())
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden).tint(Color.secondary.opacity(0.8))
                     .frame(width:24,height:24).help("Task actions")
             }
         }
-        .padding(.horizontal,11).padding(.vertical,item.note.isEmpty || item.done ? 8 : 10)
+        .padding(.horizontal,11).padding(.vertical,meeting.note.isEmpty || item.done ? 8 : 10)
         .background(selected || target ? Ink.orange.opacity(0.11) : (hovered ? Ink.faint : .clear),in:RoundedRectangle(cornerRadius:10))
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
         .onTapGesture(count:2) { model.edit(item) }
         .onTapGesture { model.select(item.id) }
         .contextMenu { actions }
-        .help(item.title + (item.note.isEmpty ? "" : "\n" + item.note))
+        .help(meeting.title + (meeting.note.isEmpty ? "" : "\n" + meeting.note))
     }
 }
 
@@ -420,7 +455,7 @@ struct Panel: View {
                                 }
                                 HStack(spacing:8) {
                                     Image(systemName:"line.3.horizontal").foregroundColor(Ink.orange)
-                                    Text(item.title).lineLimit(1)
+                                    Text(item.meeting.title).lineLimit(1)
                                 }.font(.system(size:14,weight:.medium)).padding(.horizontal,13).frame(height:35)
                                     .background(paper,in:RoundedRectangle(cornerRadius:10))
                                     .overlay(RoundedRectangle(cornerRadius:10).stroke(Ink.orange.opacity(0.5)))
@@ -519,7 +554,23 @@ struct Panel: View {
             if offer.moment.start < m.reference() {
                 Label("This start time has already passed.",systemImage:"clock").font(.caption).foregroundColor(Ink.orange)
             }
-            Text(m.calendarError.isEmpty ? "Copy the title and time to your default calendar. It may sync." : m.calendarError)
+            if let first = offer.links.first {
+                HStack {
+                    Toggle(offer.links.count == 1 ? "Include \(first.provider) link" : "Include meeting link",
+                           isOn:Binding(get:{ offer.includeLink },set:{ m.offer?.includeLink = $0 }))
+                        .toggleStyle(.checkbox)
+                    if offer.links.count > 1 {
+                        Picker("Meeting",selection:Binding(get:{ offer.linkIndex },set:{ m.offer?.linkIndex = $0 })) {
+                            ForEach(offer.links.indices,id:\.self) { i in
+                                Text("\(i+1) · \(offer.links[i].provider)").tag(i)
+                            }
+                        }.labelsHidden().fixedSize().disabled(!offer.includeLink)
+                    }
+                }
+            }
+            let detail = offer.eventURL == nil ? "Copy the title and time to your default calendar. It may sync."
+                : "Copy the title, time and full link to your default calendar. It may sync."
+            Text(m.calendarError.isEmpty ? detail : m.calendarError)
                 .font(.caption).foregroundColor(m.calendarError.isEmpty ? .secondary : Ink.orange)
                 .fixedSize(horizontal:false,vertical:true)
             HStack(spacing:12) {
@@ -623,11 +674,12 @@ struct Panel: View {
                         Button { m.reveal(item,on:day) } label: {
                             HStack {
                                 VStack(alignment:.leading,spacing:3) {
-                                    Text(item.title).strikethrough(item.done)
+                                    let meeting = item.meeting
+                                    Text(meeting.title).strikethrough(item.done)
                                     if !m.query.isEmpty, let step = item.subtasks.first(where:{ $0.title.localizedCaseInsensitiveContains(m.query) }) {
-                                        Text("↳ " + step.title).lineLimit(1).foregroundColor(.secondary)
+                                        Text("↳ " + MeetingText(step.title).title).lineLimit(1).foregroundColor(.secondary)
                                     }
-                                    if !item.note.isEmpty { Text(item.note).lineLimit(1).foregroundColor(.secondary) }
+                                    if !meeting.note.isEmpty { Text(meeting.note).lineLimit(1).foregroundColor(.secondary) }
                                 }
                                 Spacer()
                                 Text(day).font(.callout).foregroundColor(.secondary)

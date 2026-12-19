@@ -35,6 +35,12 @@ final class Model: ObservableObject {
     @Published private(set) var calendarError = ""
     private var exported = [UUID:Date]()
     private let writer: CalendarWriter?
+    var openMeeting: (URL) -> Bool = { NSWorkspace.shared.open($0) }
+
+    func join(_ link: MeetingLink) {
+        if !openMeeting(link.url) { flash("Couldn't open the meeting link.") }
+    }
+
     var localZone: () -> TimeZone = { .current }
     var reference: () -> Date = { Date() }
     @Published var query = ""
@@ -294,7 +300,8 @@ final class Model: ObservableObject {
               let value = parsed ?? stepCapture(step.title,on:day),
               value.issue == nil, let when = value.moment else { return }
         let source = CalendarOffer.StepSource(parent:parent,day:day,text:step.title)
-        presentCalendar(CalendarOffer(id:step.id,title:value.entry.title,moment:when,step:source))
+        let meeting = value.entry.meeting
+        presentCalendar(CalendarOffer(id:step.id,title:meeting.title,moment:when,step:source,links:meeting.links))
     }
 
     func changeStep(_ parent: UUID, _ id: UUID, remove: Bool = false) {
@@ -319,7 +326,8 @@ final class Model: ObservableObject {
         guard !calendarBusy, let day = plan.day(of:item.id), day != Day.later, let time = item.time else { return }
         do {
             let when = try moment ?? Moment.resolve(day:day,time:time,in:localZone())
-            presentCalendar(CalendarOffer(id:item.id,title:item.title,moment:when))
+            let meeting = item.meeting
+            presentCalendar(CalendarOffer(id:item.id,title:meeting.title,moment:when,links:meeting.links))
         } catch { flash(error.localizedDescription) }
     }
 
@@ -438,7 +446,8 @@ final class Model: ObservableObject {
         else { flash("Use 24-hour time, like 14:30"); return }
         guard let old = plan.entry(value.id) else { flash("Task changed on disk. Reopen it."); return }
         var instant: Moment?
-        if value.time != old.time, let time = value.time, let day = plan.day(of:value.id), day != Day.later {
+        if let time = value.time, let day = plan.day(of:value.id), day != Day.later,
+           value.time != old.time || value.meeting.links != old.meeting.links {
             do { instant = try Moment.resolve(day:day,time:time,in:localZone()) }
             catch { flash(error.localizedDescription); return }
         }

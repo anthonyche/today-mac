@@ -26,7 +26,7 @@ enum Demo {
         m.reference = { ISO8601DateFormatter().date(from:"2026-05-11T12:00:00Z")! }
         let article = Entry("Finish the field notes")
         let ticket = Entry("Book train tickets")
-        let copy = Entry("Review the print proof",time:"14:30")
+        let copy = Entry("Meet the editor https://meet.google.com/abc-defg-hij",time:"14:30")
         let groceries = Entry("Pick up lemons")
         m.plan = Plan([m.today:[article,ticket,copy,groceries],Day.later:[Entry("Try the new bike route"),Entry("Replant basil")],
                        "2026-05-07":[Entry("Choose cover photos",done:true), Entry("Plan the north trail walk",done:true)],
@@ -84,7 +84,7 @@ enum Demo {
             label.draw(at:NSPoint(x:start+extra,y:34))
             NSGraphicsContext.restoreGraphicsState()
             frames.append((bitmap.cgImage!,seconds))
-            if [1,4,5,6,9,10,11,14,15,16].contains(frames.count) {
+            if [1,4,5,6,9,10,11,14,15,16,17,18,19,20].contains(frames.count) {
                 try? bitmap.representation(using:.png,properties:[:])?.write(to:folder.appendingPathComponent("preview-\(frames.count).png"))
             }
         }
@@ -118,17 +118,25 @@ enum Demo {
         m.beginStep(article.id)
         m.stepText = "Call Jo"
         snap("A subtask can have a time, too.",1.1)
-        m.stepText = "Call Jo at 3 pm"
+        m.stepText = "Call Jo 3pm"
         snap("Add a time zone if you need one.",0.85)
-        m.stepText = "Call Jo at 3 pm UK time"
+        m.stepText = "Call Jo 3pm UK time"
         snap("See the time on your Mac before you save.",2.15)
+        let link = "https://zoom.us/j/000000000"
+        m.stepText += " " + link
+        snap("Paste a meeting link on the same line.",1.85)
         m.saveStep()
-        snap("Choose a duration, or keep it on the list.",2.05)
+        precondition(m.offer?.links.count == 1 && m.offer?.eventURL == nil)
+        snap("The link stays on your Mac by default.",2.25)
+        m.offer?.includeLink = true
+        snap("Include the link in this event if you like.",2.15)
         m.confirmCalendar()
         precondition(calendar.added?.step != nil && calendar.added?.title == "Call Jo" && calendar.added?.moment.time == "10:00")
-        snap("Only the title and time go to Calendar.",1.8)
+        precondition(calendar.added?.eventURL?.absoluteString == link)
+        m.selected = nil
+        snap("Join from a task or a subtask.",2.15)
         m.notice = ""
-        m.edit(article,field:.note)
+        m.edit(m.plan.entry(article.id)!,field:.note)
         m.draft.note = "Start with the photos from the north trail."
         snap("Leave yourself a note.",1.25,"⌘ R")
         m.saveEdit()
