@@ -154,7 +154,17 @@ public struct Plan: Equatable {
             let d = Day.offset(first, n)
             let done = pages[d, default: []].filter(\.done)
             if !done.isEmpty {
-                out += "\n## \(d)\n" + done.map(\.markdown).joined(separator: "\n") + "\n"
+                out += "\n## \(d)\n" + done.map { entry in
+                    // A weekly update can be shared. Keep invitation tokens in the notebook.
+                    var summary = entry
+                    let meeting = entry.meeting
+                    summary.title = meeting.title
+                    summary.note = meeting.note
+                    for i in summary.subtasks.indices {
+                        summary.subtasks[i].title = MeetingText(entry.subtasks[i].title).title
+                    }
+                    return summary.markdown
+                }.joined(separator: "\n") + "\n"
             }
         }
         if !out.contains("## ") { out += "\nNo tasks completed in this period.\n" }

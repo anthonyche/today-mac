@@ -123,7 +123,8 @@ public struct Capture {
             entry.title = String(original.dropFirst())
             return
         }
-        let spaced = original
+        let meeting = MeetingText(original)
+        let spaced = meeting.title
             .replacingOccurrences(of:#"(英国时间|伦敦时间|美东时间|美西时间|北京时间|中国时间)"#,with:" $1 ",options:.regularExpression)
             .replacingOccurrences(of:#"(?i)\btime\s+at\s+(?=\d)"#,with:"time ",options:.regularExpression)
             .replacingOccurrences(of:#"(?i)(\d)\s+(am|pm)\b"#,with:"$1$2",options:.regularExpression)
@@ -132,7 +133,7 @@ public struct Capture {
         var clock: String?
         let lower = words.map { $0.lowercased() }
         let clocks = lower.indices.filter { Self.clock(lower[$0]) != nil }
-        if let i = clocks.last, words.count > 1 {
+        if let i = clocks.last, words.count > 1 || !meeting.links.isEmpty {
             var range = i..<(i+1)
             let unknown = "Use a time zone like UK time, ET or Asia/Shanghai."
             // Recognize a zone either before or after the clock, longest spelling first.
@@ -154,7 +155,7 @@ public struct Capture {
                 for n in [i-1,i+1] where lower.indices.contains(n) {
                     let name = lower[n]
                     if ["cst","ist","bst","pst","est","edt","cdt","mdt","mst","pdt","cet","cest"].contains(name)
-                        || name.contains("/") || name.hasSuffix("时间") || name == "time"
+                        || (name.contains("/") && !name.contains("://")) || name.hasSuffix("时间") || name == "time"
                         || (n > i && lower.indices.contains(n+1) && lower[n+1] == "time") {
                         issue = unknown
                         return
@@ -188,19 +189,19 @@ public struct Capture {
                 }
                 day = dateBefore ?? dateAfter ?? (page == today ? base : page)
                 if day != Day.later && (dateBefore != nil || dateAfter != nil || day != page) {
-                    datedText = (before + trailing + [day] + Array(words[range])).joined(separator:" ")
+                    datedText = meeting.attachingLinks(to:(before + trailing + [day] + Array(words[range])).joined(separator:" "))
                 }
                 words = before + trailing
                 clock = Self.clock(lower[i])
             }
         }
         guard let clock else {
-            var plain = original.split(whereSeparator:\.isWhitespace).map(String.init)
-            day = Self.dateHint(&plain,today:today,allowEmpty:false) ?? page
-            entry.title = plain.joined(separator:" ")
+            var plain = meeting.title.split(whereSeparator:\.isWhitespace).map(String.init)
+            day = Self.dateHint(&plain,today:today,allowEmpty:!meeting.links.isEmpty) ?? page
+            entry.title = meeting.attachingLinks(to:plain.joined(separator:" "))
             return
         }
-        let title = words.joined(separator:" ")
+        let title = meeting.attachingLinks(to:words.joined(separator:" "))
         if title.isEmpty { issue = "Include a task title." }
         entry = Entry(title,time:clock)
         if day == Day.later {
