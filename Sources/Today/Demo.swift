@@ -36,12 +36,12 @@ enum Demo {
         m.plan.change(ticket.id) { $0.quadrant = .urgent }
         m.plan.change(copy.id) { $0.quadrant = .both }
         m.plan.change(groceries.id) { $0.quadrant = .neither }
-        let size = NSSize(width:Panel.width,height:Panel.height)
-        let rect = CGRect(origin:.zero,size:size)
+        let rect = CGRect(origin:.zero,size:PanelLayout.standard)
         let host = NSHostingView(rootView:Panel(m:m))
         let window = NSWindow(contentRect:rect,styleMask:.borderless,backing:.buffered,defer:false)
         window.isOpaque = false
         window.backgroundColor = .clear
+        host.sizingOptions = []
         window.contentView = host
         host.frame = rect
         let target = folder.appendingPathComponent("demo.gif")
@@ -49,6 +49,8 @@ enum Demo {
 
         func snap(_ caption:String,_ seconds:Double,_ code:String = "") {
             RunLoop.main.run(until:Date().addingTimeInterval(0.055))
+            let rect = host.bounds
+            let size = rect.size
             host.layoutSubtreeIfNeeded()
             host.displayIfNeeded()
             guard let rep = host.bitmapImageRepForCachingDisplay(in:rect) else { fatalError("Missing bitmap") }
@@ -70,7 +72,7 @@ enum Demo {
             shade.shadowBlurRadius = 26
             shade.shadowOffset = NSSize(width:0,height:-10)
             shade.set()
-            let dest = NSRect(x:(CGFloat(w)-size.width)/2,y:93,width:size.width,height:size.height)
+            let dest = NSRect(x:(CGFloat(w)-size.width)/2,y:93+(PanelLayout.standard.height-size.height)/2,width:size.width,height:size.height)
             NSColor.white.setFill()
             NSBezierPath(roundedRect:dest,xRadius:20,yRadius:20).fill()
             NSGraphicsContext.restoreGraphicsState()
@@ -110,8 +112,12 @@ enum Demo {
         m.toggleNow(draft.id)
         m.selected = nil
         snap("Pick one task for Now.",2.0,"⌘ K")
+        window.setContentSize(CGSize(width:rect.width+64,height:rect.height+48))
+        snap("Make room without moving the center.",1.6,"⌘ +")
+        window.setContentSize(rect.size)
+        snap("Back to the original size.",1.0,"⌘ 0")
         m.displayMatrix(false)
-        snap("It stays at the top of your list.",1.35,"⌘ 1")
+        snap("Now stays at the top of your list.",1.35,"⌘ 1")
         m.toggle(draft.id)
         snap("Check it off.",0.55)
         m.finishCompletion(draft.id)

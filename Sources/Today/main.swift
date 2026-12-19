@@ -4,11 +4,6 @@ import ServiceManagement
 import SwiftUI
 import TodayCore
 
-final class FloatingPanel: NSPanel {
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { false }
-}
-
 final class GlobalKey {
     private var key: EventHotKeyRef?
     private var handler: EventHandlerRef?
@@ -56,7 +51,7 @@ final class GlobalKey {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let key = GlobalKey()
     private let status = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
-    private let panel = FloatingPanel(contentRect:NSRect(x:0,y:0,width:Panel.width,height:Panel.height),
+    private let panel = FloatingPanel(contentRect:NSRect(origin:.zero,size:PanelLayout.standard),
                                       styleMask:[.borderless,.fullSizeContentView],backing:.buffered,defer:false)
     private let model: Model
     private var monitor: Any?
@@ -113,11 +108,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.hasShadow = true
         panel.level = .floating
         panel.hidesOnDeactivate = false
-        panel.isMovableByWindowBackground = true
+        panel.isMovable = false
         panel.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary,.transient]
         panel.title = "Today"
         panel.delegate = self
-        panel.contentView = NSHostingView(rootView:Panel(m:model))
+        let surface = PanelSurface(frame:NSRect(origin:.zero,size:PanelLayout.standard))
+        let host = NSHostingView(rootView:Panel(m:model))
+        host.sizingOptions = []
+        host.frame = surface.bounds
+        host.autoresizingMask = [.width,.height]
+        surface.addSubview(host)
+        surface.onResize = { [weak self] size in self?.model.rememberSize(size) }
+        panel.contentView = surface
+        model.resize = { [weak self] change in self?.resize(change) }
         status.button?.image = NSImage(systemSymbolName:"sunrise.fill",accessibilityDescription:"Today")
         status.button?.image?.isTemplate = true
         status.button?.target = self
@@ -189,7 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func toggle() {
         guard NSApp.modalWindow == nil else { return }
-        if panel.isVisible && panel.isKeyWindow { dismiss() } else { show() }
+        if panel.isVisible { dismiss() } else { show() }
     }
 
     func show() {
@@ -199,22 +202,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             model.go(model.today)
             model.focus = .add
         }
-        if let screen = NSScreen.screens.first(where:{ $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main {
-            let f = screen.visibleFrame
-            panel.setFrameOrigin(NSPoint(x:f.midX - Panel.width/2,y:f.midY - Panel.height/2))
-        }
+        let display = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        panel.place(model.panelSize,on:display)
         NSApp.activate(ignoringOtherApps:true)
         panel.makeKeyAndOrderFront(nil)
     }
 
+    private func resize(_ change: Model.Resize) {
+        if change == .reset {
+            model.rememberSize(PanelLayout.standard)
+            panel.place(PanelLayout.standard,on:panel.screen)
+            return
+        }
+        let sign: CGFloat = change == .larger ? 1 : -1
+        let size = panel.frame.size
+        panel.place(CGSize(width:size.width + sign*64,height:size.height + sign*48),on:panel.screen)
+        if panel.frame.size != size { model.rememberSize(panel.frame.size) }
+    }
+
+    func applicationDidChangeScreenParameters(_ notification: Notification) {
+        if panel.isVisible { panel.place(model.panelSize,on:panel.screen) }
+    }
+
     func dismiss() {
+        // A global toggle can arrive while the user is typing in another app.
+        // Never activate an older app over their current work.
+        let restore = NSApp.isActive && panel.isKeyWindow ? previous : nil
+        previous = nil
         panel.orderOut(nil)
-        if let previous, !previous.isTerminated { previous.activate(options:[]) }
-        self.previous = nil
+        if let restore, !restore.isTerminated { restore.activate(options:[]) }
     }
 
     func applicationDidResignActive(_ notification: Notification) {
-        if !model.calendarBusy && !switchingPolicy && NSApp.modalWindow == nil { panel.orderOut(nil) }
+        guard !switchingPolicy, !model.calendarBusy, NSApp.modalWindow == nil else { return }
+        previous = nil
+        if !model.keepOpen { panel.orderOut(nil) }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {

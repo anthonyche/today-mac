@@ -331,7 +331,7 @@ struct Row: View {
         }
     }
 
-    @ViewBuilder func taskDetails(_ meeting: MeetingText) -> some View {
+    @ViewBuilder func taskDetails(_ meeting: MeetingText, condensed: Bool = false) -> some View {
         if current {
             Button { model.toggleNow(item.id) } label: {
                 Text("Now").font(.system(size:11,weight:.semibold)).foregroundColor(Ink.orange)
@@ -343,11 +343,14 @@ struct Row: View {
             Button { model.showSteps(item.id) } label: {
                 HStack(spacing:5) {
                     Text("\(item.completedSteps)/\(item.subtasks.count)").monospacedDigit()
-                    Image(systemName:expanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size:9,weight:.semibold))
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                    if !condensed {
+                        Image(systemName:expanded ? "chevron.down" : "chevron.right")
+                            .font(.system(size:9,weight:.semibold))
+                    }
                 }.font(.system(size:12,weight:.medium))
                     .foregroundColor(item.completedSteps == item.subtasks.count ? Ink.green : .secondary)
-                    .padding(.horizontal,7).frame(height:22).background(Ink.faint,in:Capsule())
+                    .padding(.horizontal,condensed ? 4 : 7).frame(height:22).background(Ink.faint,in:Capsule())
             }.buttonStyle(.plain).help(expanded ? "Collapse subtasks" : "Show subtasks")
                 .accessibilityLabel("\(item.completedSteps) of \(item.subtasks.count) subtasks complete")
         }
@@ -386,7 +389,10 @@ struct Row: View {
                 }
             }
             if compact && (current || !meeting.links.isEmpty || !item.subtasks.isEmpty || item.time != nil) {
-                HStack(spacing:7) { taskDetails(meeting) }.padding(.leading,23)
+                ViewThatFits(in:.horizontal) {
+                    HStack(spacing:7) { taskDetails(meeting) }.padding(.leading,23)
+                    HStack(spacing:4) { taskDetails(meeting,condensed:true) }
+                }
             }
         }
         .padding(.horizontal,compact ? 3 : 11).padding(.vertical,compact ? 4 : (meeting.note.isEmpty || item.done ? 8 : 10))
@@ -429,8 +435,6 @@ struct Panel: View {
         #endif
         return dragging
     }
-    static let width: CGFloat = 528
-    static let height: CGFloat = 564
 
     var paper: Color { theme == .dark ? Color(white:0.123) : Color(red:0.998,green:0.993,blue:0.98) }
     var title: String {
@@ -441,6 +445,12 @@ struct Panel: View {
     }
 
     var body: some View {
+        GeometryReader { geometry in
+            content(narrow:geometry.size.width < 508)
+        }
+    }
+
+    func content(narrow: Bool) -> some View {
         VStack(spacing:0) {
             if !m.problem.isEmpty {
                 VStack(alignment:.leading,spacing:7) {
@@ -452,7 +462,7 @@ struct Panel: View {
                 }.frame(maxWidth:.infinity,alignment:.leading).padding(12).background(Ink.orange.opacity(0.12))
             }
             switch m.mode {
-            case .list: main
+            case .list: main(narrow:narrow)
             case .editor: editor
             case .find: search
             case .settings: settings
@@ -460,21 +470,32 @@ struct Panel: View {
             }
             Divider().opacity(0.55)
             footer
-        }.frame(width:Self.width,height:Self.height)
+        }.frame(maxWidth:.infinity,maxHeight:.infinity)
             .disabled(m.calendarBusy)
             .background(paper).foregroundColor(.primary).tint(Ink.orange)
             .clipShape(RoundedRectangle(cornerRadius:20, style:.continuous))
             .overlay(RoundedRectangle(cornerRadius:20,style:.continuous).strokeBorder(Ink.faint,lineWidth:1))
+            .overlay(alignment:.bottomTrailing) {
+                // A quiet cue for the resizable edges of the borderless window.
+                Path { path in
+                    for length: CGFloat in [5,9] {
+                        path.move(to:CGPoint(x:10-length,y:10))
+                        path.addLine(to:CGPoint(x:10,y:10-length))
+                    }
+                }.stroke(Color.secondary.opacity(0.45),style:StrokeStyle(lineWidth:1.2,lineCap:.round))
+                    .frame(width:10,height:10).padding(10)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
             .onChange(of:active) { value in if value != nil || m.mode == .list { m.focus = value } }
             .onChange(of:m.focus) { value in active = value }
             .onAppear { active = m.focus }
     }
 
-    var main: some View {
+    func main(narrow: Bool) -> some View {
         VStack(spacing:0) {
-            HStack(spacing:8) {
-                Sunrise().frame(width:34,height:34)
-                Text(title).font(.system(size:31,weight:.semibold,design:.serif)).tracking(-0.7).lineLimit(1).minimumScaleFactor(0.75)
+            HStack(spacing:narrow ? 4 : 8) {
+                Sunrise().frame(width:narrow ? 27 : 34,height:narrow ? 27 : 34)
+                Text(title).font(.system(size:narrow ? 26 : 31,weight:.semibold,design:.serif)).tracking(-0.7).lineLimit(1).minimumScaleFactor(0.75)
                 Spacer()
                 viewSwitch
                 Icon("chevron.left","Previous day") { m.go(Day.offset(m.page,-1)) }
@@ -482,7 +503,7 @@ struct Panel: View {
                 Divider().frame(height:16)
                 Icon("magnifyingglass","Search all days · ⌘F") { m.find() }
                 Icon("slider.horizontal.3","Preferences · ⌘,") { m.focus = nil; m.mode = .settings }
-            }.padding(.horizontal,24).padding(.top,22).padding(.bottom,16)
+            }.padding(.horizontal,narrow ? 18 : 24).padding(.top,22).padding(.bottom,16)
             compose
             if let offer = m.offer { calendarCard(offer) }
             ScrollViewReader { proxy in
@@ -845,6 +866,7 @@ struct Panel: View {
                 Text(m.mode == .editor ? "⌘↩  Save" : "Today")
             }
         }.font(.system(size:11.5,weight:.medium)).foregroundColor(.secondary)
+            .lineLimit(1).minimumScaleFactor(0.85)
             .padding(.horizontal,26).frame(maxWidth:.infinity).frame(height:42)
             .background(Color.primary.opacity(0.018))
     }
@@ -922,6 +944,17 @@ struct Panel: View {
                         }.labelsHidden().frame(width:145)
                     }
                     if m.hotkeyError { Text("Shortcut unavailable. Pick another one.").foregroundColor(Ink.orange) }
+                    Divider()
+                    preference("Keep Open",value:m.keepOpen,update:m.setKeepOpen)
+                    Text("Stay visible over other apps. Press \(m.shortcut.rawValue) again to hide.")
+                        .font(.callout).foregroundColor(.secondary).padding(.top,-7)
+                    HStack {
+                        Text("Window size")
+                        Spacer()
+                        Button("Reset Size  ⌘0") { m.resize?(.reset) }.controlSize(.small)
+                    }
+                    Text("Drag any edge or corner, or press ⌘+ or ⌘−.")
+                        .font(.callout).foregroundColor(.secondary).padding(.top,-7)
                     Divider()
                     preference("Open at Login",value:m.loginStatus == .enabled,update:m.setLogin)
                     if m.loginStatus == .requiresApproval || !m.loginIssue.isEmpty {

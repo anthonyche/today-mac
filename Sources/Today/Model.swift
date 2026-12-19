@@ -59,6 +59,9 @@ final class Model: ObservableObject {
     @Published var shortcut: Shortcut
     @Published var autoCarry: Bool
     @Published private(set) var showInDock: Bool
+    @Published private(set) var keepOpen: Bool
+    enum Resize { case smaller, larger, reset }
+    var resize: ((Resize) -> Void)?
     @Published private(set) var loginStatus: SMAppService.Status = .notRegistered
     @Published private(set) var loginIssue = ""
     @Published var history: [Plan] = []
@@ -82,6 +85,7 @@ final class Model: ObservableObject {
         shortcut = Shortcut(rawValue: defaults.string(forKey:"globalKey") ?? "") ?? .optionSpace
         autoCarry = defaults.bool(forKey:"autoCarry")
         showInDock = defaults.bool(forKey:"showInDock")
+        keepOpen = defaults.object(forKey:"keepOpen") as? Bool ?? true
     }
 
     var todayEntries: [Entry] { plan.pages[page, default:[]] }
@@ -221,6 +225,22 @@ final class Model: ObservableObject {
         autoCarry = yes
         defaults.set(yes, forKey:"autoCarry")
         if yes && !pending.isEmpty { carry(today) }
+    }
+
+    func setKeepOpen(_ value: Bool) {
+        keepOpen = value
+        defaults.set(value,forKey:"keepOpen")
+    }
+
+    var panelSize: CGSize {
+        guard let size = defaults.array(forKey:"panelSize") as? [Double], size.count == 2,
+              size.allSatisfy({ $0.isFinite && $0 > 0 }) else { return PanelLayout.standard }
+        return CGSize(width:size[0],height:size[1])
+    }
+
+    func rememberSize(_ size: CGSize) {
+        if size == PanelLayout.standard { defaults.removeObject(forKey:"panelSize") }
+        else { defaults.set([Double(size.width), Double(size.height)],forKey:"panelSize") }
     }
 
     func setDock(_ visible: Bool) {
@@ -617,6 +637,14 @@ final class Model: ObservableObject {
         let key = e.charactersIgnoringModifiers?.lowercased()
         if (NSApp.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() == true { return false }
         if calendarBusy { return true }
+        if f == .command || f == [.command,.shift] {
+            switch key {
+            case "0" where f == .command: resize?(.reset); return true
+            case "+","=": resize?(.larger); return true
+            case "-": resize?(.smaller); return true
+            default: break
+            }
+        }
         if code == 53 {
             if mode == .list && stepParent != nil { cancelStep(); return true }
             if mode == .list && offer != nil { skipCalendar(); return true }
