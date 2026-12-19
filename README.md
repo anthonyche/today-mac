@@ -32,7 +32,9 @@ For anything left over, you can bring it forward, tuck it into **Later**, or lea
 
 ## A few steps, tucked away
 
-Select a task and press **⌘Return** or click **+** on its row. Type a subtask, press **Return**, and keep going. **Esc** closes the input. Click **1/3** to fold the list or open it again. Double-click a step to rename it, or use its menu to delete it.
+Select a task and press **⌘Return** or click **+** on its row. Type a subtask, press **Return**, and keep going. **Esc** closes the input. Click **1/3** to fold the list or open it again. Double-click a step to rename it.
+
+Click the trash icon beside any task or subtask to delete it. Use **Undo** at the bottom or press **⌘Z** to restore it. Restoring a task brings back its notes and subtasks.
 
 Steps travel with their task. You decide when the whole task is done.
 
