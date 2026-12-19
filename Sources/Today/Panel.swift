@@ -51,15 +51,39 @@ struct Icon: View {
     }
 }
 
+struct TaskCheck: View {
+    let done: Bool
+    let title: String
+    var parked = false
+    var size: CGFloat = 18
+    let action: () -> Void
+    var body: some View {
+        Button(action:action) {
+            ZStack {
+                Circle().strokeBorder(done ? Ink.green : Color.secondary.opacity(0.58),lineWidth:1.4)
+                if done {
+                    Circle().fill(Ink.green)
+                    Image(systemName:"checkmark").font(.system(size:size*0.56,weight:.bold)).foregroundColor(.white)
+                } else if parked { Image(systemName:"minus").foregroundColor(.secondary) }
+            }.frame(width:size,height:size).frame(width:18,height:24).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel((done ? "Reopen " : "Complete ") + title)
+    }
+}
+
 struct Row: View {
     @ObservedObject var model: Model
     let item: Entry
     let day: String
+    var active: FocusState<Field?>.Binding
     @State private var hovered = false
     @State private var target = false
     private var selected: Bool { model.selected == item.id && model.focus == nil }
     @ViewBuilder var actions: some View {
         Button("Edit task       ⌘E") { model.edit(item) }
+        Button("Add subtask       ⌘↩") { model.beginStep(item.id) }
+        if item.time != nil && day != Day.later {
+            Button("Add to Calendar…") { model.offerCalendar(item) }
+        }
         Button("Leave a note       ⌘R") { model.edit(item,field:.note) }
         Divider()
         if day != model.today { Button("Move to today") { model.move(item.id,to:model.today) } }
@@ -73,17 +97,69 @@ struct Row: View {
         Button("Delete",role:.destructive) { model.remove(item.id) }
     }
 
+    private var expanded: Bool { model.expanded.contains(item.id) }
+
     var body: some View {
+        VStack(alignment:.leading,spacing:0) {
+            parent
+            if expanded {
+                VStack(alignment:.leading,spacing:2) {
+                    ForEach(item.subtasks) { step in
+                        if model.stepParent == item.id && model.editingStep == step.id {
+                            stepField
+                        } else {
+                            HStack(alignment:.top,spacing:10) {
+                                TaskCheck(done:step.done,title:step.title,size:15) {
+                                    model.changeStep(item.id,step.id)
+                                }
+                                Text(step.title).font(.system(size:14)).strikethrough(step.done)
+                                    .foregroundColor(step.done ? .secondary : .primary)
+                                    .fixedSize(horizontal:false,vertical:true).frame(minHeight:24)
+                                    .frame(maxWidth:.infinity,alignment:.leading)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture(count:2) { model.beginStep(item.id,editing:step) }
+                                Menu {
+                                    stepActions(step)
+                                } label: {
+                                    Image(systemName:"ellipsis").foregroundColor(.secondary).frame(width:22,height:24)
+                                }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width:24,height:24)
+                                    .accessibilityLabel("Subtask actions for " + step.title)
+                            }.padding(.vertical,2).contextMenu { stepActions(step) }
+                        }
+                    }
+                    if model.stepParent == item.id && model.editingStep == nil {
+                        stepField
+                    } else if model.stepParent != item.id {
+                        Button { model.beginStep(item.id) } label: {
+                            HStack(spacing:10) {
+                                Image(systemName:"plus").frame(width:18)
+                                Text("Add subtask")
+                            }.font(.system(size:13)).frame(height:25).contentShape(Rectangle())
+                        }.buttonStyle(.plain).foregroundColor(.secondary)
+                    }
+                }.padding(.leading,40).padding(.trailing,11).padding(.bottom,7)
+            }
+        }
+    }
+
+    @ViewBuilder func stepActions(_ step: Subtask) -> some View {
+        Button("Edit subtask") { model.beginStep(item.id,editing:step) }
+        Button("Delete subtask",role:.destructive) { model.changeStep(item.id,step.id,remove:true) }
+    }
+
+    var stepField: some View {
+        HStack(spacing:10) {
+            Image(systemName:model.editingStep == nil ? "plus" : "pencil").foregroundColor(Ink.orange).frame(width:18)
+            TextField("Add a subtask…",text:$model.stepText).textFieldStyle(.plain)
+                .font(.system(size:14)).focused(active,equals:.subtask(item.id)).onSubmit { model.saveStep() }
+            Icon("return","Save subtask") { model.saveStep() }
+            Icon("xmark","Close · Esc") { model.cancelStep() }
+        }.padding(.vertical,2).background(Ink.orange.opacity(0.06),in:RoundedRectangle(cornerRadius:7))
+    }
+
+    var parent: some View {
         HStack(alignment:.top,spacing:11) {
-            Button { model.toggle(item.id) } label: {
-                ZStack {
-                    Circle().strokeBorder(item.done ? Ink.green : Color.secondary.opacity(0.58),lineWidth:1.4)
-                    if item.done {
-                        Circle().fill(Ink.green)
-                        Image(systemName:"checkmark").font(.system(size:10,weight:.bold)).foregroundColor(.white)
-                    } else if item.parked { Image(systemName:"minus").foregroundColor(.secondary) }
-                }.frame(width:18,height:18).padding(.vertical,3).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel((item.done ? "Reopen " : "Complete ") + item.title)
+            TaskCheck(done:item.done,title:item.title,parked:item.parked) { model.toggle(item.id) }
             VStack(alignment:.leading,spacing:4) {
                 Text(item.title).font(.system(size:15,weight:.regular))
                     .strikethrough(item.done).foregroundColor(item.open ? .primary : .secondary)
@@ -96,12 +172,28 @@ struct Row: View {
                     }
                 }
             }.frame(maxWidth:.infinity,alignment:.leading)
+            if !item.subtasks.isEmpty {
+                Button { model.showSteps(item.id) } label: {
+                    HStack(spacing:5) {
+                        Text("\(item.completedSteps)/\(item.subtasks.count)").monospacedDigit()
+                        Image(systemName:expanded ? "chevron.down" : "chevron.right")
+                            .font(.system(size:9,weight:.semibold))
+                    }.font(.system(size:12,weight:.medium))
+                        .foregroundColor(item.completedSteps == item.subtasks.count ? Ink.green : .secondary)
+                        .padding(.horizontal,7).frame(height:22).background(Ink.faint,in:Capsule())
+                }.buttonStyle(.plain).help(expanded ? "Collapse subtasks" : "Show subtasks")
+                    .accessibilityLabel("\(item.completedSteps) of \(item.subtasks.count) subtasks complete")
+            } else if hovered || selected {
+                Button { model.beginStep(item.id) } label: {
+                    Image(systemName:"plus").foregroundColor(.secondary).frame(width:20,height:24).contentShape(Rectangle())
+                }.buttonStyle(.plain).help("Add subtask · ⌘↩").accessibilityLabel("Add subtask")
+            }
             if let clock = item.time {
                 Text(clock).font(.system(size:12).monospacedDigit()).foregroundColor(.secondary).frame(height:24)
             }
             if hovered || selected {
                 Menu { actions } label: {
-                    Image(systemName:"ellipsis").frame(width:22,height:24).contentShape(Rectangle())
+                    Image(systemName:"ellipsis").foregroundColor(.secondary).frame(width:22,height:24).contentShape(Rectangle())
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width:24,height:24).help("Task actions")
             }
         }
@@ -159,6 +251,7 @@ struct Panel: View {
             Divider().opacity(0.55)
             footer
         }.frame(width:Self.width,height:Self.height)
+            .disabled(m.calendarBusy)
             .background(paper).foregroundColor(.primary).tint(Ink.orange)
             .clipShape(RoundedRectangle(cornerRadius:20, style:.continuous))
             .overlay(RoundedRectangle(cornerRadius:20,style:.continuous).strokeBorder(Ink.faint,lineWidth:1))
@@ -181,6 +274,7 @@ struct Panel: View {
                 Icon("slider.horizontal.3","Preferences · ⌘,") { m.focus = nil; m.mode = .settings }
             }.padding(.horizontal,24).padding(.top,22).padding(.bottom,16)
             compose
+            if let offer = m.offer { calendarCard(offer) }
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment:.leading,spacing:0) {
@@ -204,7 +298,7 @@ struct Panel: View {
                                 Text("Add a task above, or pull one up from Later.").foregroundColor(.secondary)
                             }.frame(maxWidth:.infinity).padding(.vertical,35)
                         }
-                        ForEach(m.todayEntries) { item in Row(model:m,item:item,day:m.page).id(item.id) }
+                        ForEach(m.todayEntries) { item in Row(model:m,item:item,day:m.page,active:$active).id(item.id) }
                         Divider().opacity(0.65).padding(.horizontal,10).padding(.top,14)
                         Button { m.showLater.toggle() } label: {
                             HStack(spacing:8) {
@@ -221,7 +315,7 @@ struct Panel: View {
                             if m.later.isEmpty {
                                 Text("Add “later” to the end of a task, or drag one here.").foregroundColor(.secondary).padding(.horizontal,11)
                             }
-                            ForEach(m.later) { item in Row(model:m,item:item,day:Day.later).id(item.id) }
+                            ForEach(m.later) { item in Row(model:m,item:item,day:Day.later,active:$active).id(item.id) }
                         }
                     }.padding(.horizontal,17).padding(.bottom,20)
                 }.onChange(of:m.scrollTarget) { id in
@@ -237,22 +331,59 @@ struct Panel: View {
     }
 
     var compose: some View {
-        HStack(spacing:11) {
-            Image(systemName:"plus").font(.system(size:15,weight:.medium)).foregroundColor(Ink.orange)
-            TextField("Add a task…",text:$m.input)
-                .textFieldStyle(.plain).font(.system(size:15)).focused($active,equals:.add).onSubmit { m.add() }
-            if let v = Capture(m.input,on:m.page,today:m.today),v.day != m.page || v.entry.time != nil {
-                Text([v.day == m.page ? nil : Day.label(v.day),v.entry.time].compactMap{$0}.joined(separator:" · "))
-                    .lineLimit(1).font(.caption).foregroundColor(Ink.orange)
+        let value = m.capture
+        return VStack(alignment:.leading,spacing:5) {
+            HStack(spacing:11) {
+                Image(systemName:"plus").font(.system(size:15,weight:.medium)).foregroundColor(Ink.orange)
+                TextField("Add a task…",text:$m.input)
+                    .textFieldStyle(.plain).font(.system(size:15)).focused($active,equals:.add).onSubmit { m.add() }
+                if let v = value, v.issue == nil, v.preview == nil, v.day != m.page || v.entry.time != nil {
+                    Text([v.day == m.page ? nil : Day.label(v.day),v.entry.time].compactMap{$0}.joined(separator:" · "))
+                        .lineLimit(1).font(.caption).foregroundColor(Ink.orange)
+                }
+                Button { m.add() } label: {
+                    Image(systemName:"return").font(.system(size:12,weight:.medium))
+                        .frame(width:24,height:21).background(Ink.faint,in:RoundedRectangle(cornerRadius:5))
+                }.buttonStyle(.plain).foregroundColor(m.input.isEmpty ? .secondary : Ink.orange).accessibilityLabel("Add task")
+            }.padding(.horizontal,13).frame(height:44)
+                .background(Color.primary.opacity(0.036),in:RoundedRectangle(cornerRadius:11))
+                .overlay(RoundedRectangle(cornerRadius:11).strokeBorder(active == .add ? Ink.orange.opacity(0.5) : Ink.faint))
+            if let label = value?.preview {
+                Label(label,systemImage:"globe").font(.system(size:12,weight:.medium).monospacedDigit())
+                    .foregroundColor(.secondary).padding(.leading,9)
             }
-            Button { m.add() } label: {
-                Image(systemName:"return").font(.system(size:12,weight:.medium))
-                    .frame(width:24,height:21).background(Ink.faint,in:RoundedRectangle(cornerRadius:5))
-            }.buttonStyle(.plain).foregroundColor(m.input.isEmpty ? .secondary : Ink.orange).accessibilityLabel("Add task")
-        }.padding(.horizontal,13).frame(height:44)
-            .background(Color.primary.opacity(0.036),in:RoundedRectangle(cornerRadius:11))
-            .overlay(RoundedRectangle(cornerRadius:11).strokeBorder(active == .add ? Ink.orange.opacity(0.5) : Ink.faint))
-            .padding(.horizontal,23)
+            if let issue = value?.issue {
+                Text(issue).font(.caption).foregroundColor(Ink.orange).padding(.leading,9)
+            }
+        }.padding(.horizontal,23)
+    }
+
+    func calendarCard(_ offer: CalendarOffer) -> some View {
+        VStack(alignment:.leading,spacing:7) {
+            HStack(spacing:8) {
+                Image(systemName:"calendar.badge.plus").foregroundColor(Ink.orange)
+                Text(offer.title).fontWeight(.medium).lineLimit(1).help(offer.title)
+                Spacer()
+                Text(offer.moment.label).monospacedDigit().foregroundColor(.secondary)
+            }
+            Text(m.calendarError.isEmpty ? "Copy the title and time to your default calendar. It may sync." : m.calendarError)
+                .font(.caption).foregroundColor(m.calendarError.isEmpty ? .secondary : Ink.orange)
+                .fixedSize(horizontal:false,vertical:true)
+            HStack(spacing:12) {
+                Picker("Duration",selection:Binding(get:{ offer.minutes },set:{ m.offer?.minutes = $0 })) {
+                    ForEach([15,30,45,60,90,120],id:\.self) { n in Text("\(n) min").tag(n) }
+                }.labelsHidden().frame(width:85)
+                Spacer()
+                Button("Not now") { m.skipCalendar() }.buttonStyle(.plain).foregroundColor(.secondary)
+                Button { m.confirmCalendar() } label: {
+                    Text(m.calendarBusy ? "Adding…" : "Add to Calendar").fontWeight(.medium)
+                        .padding(.horizontal,10).padding(.vertical,5)
+                        .background(Ink.orange.opacity(0.15),in:RoundedRectangle(cornerRadius:7))
+                }.buttonStyle(.plain)
+            }
+        }.font(.system(size:13)).padding(12)
+            .background(Ink.orange.opacity(0.065),in:RoundedRectangle(cornerRadius:11))
+            .padding(.horizontal,23).padding(.top,8)
     }
 
     var triage: some View {
@@ -280,7 +411,7 @@ struct Panel: View {
                     Button("⌘R  Note") { if let id = m.selected, let t = m.plan.entry(id) { m.edit(t,field:.note) } }.buttonStyle(.plain)
                     Text("⌘→  Next day")
                 } else { Text("↑ ↓  Select"); Text("⌘N  Add") }
-                Text("esc  Hide")
+                Text(m.stepParent != nil ? "esc  Close" : m.offer != nil ? "esc  Skip" : "esc  Hide")
             } else {
                 Text("esc  Back")
                 Spacer()
@@ -324,7 +455,7 @@ struct Panel: View {
     var search: some View {
         VStack(alignment:.leading,spacing:12) {
             heading("Search all days")
-            TextField("Tasks, notes or dates",text:$m.query).textFieldStyle(.roundedBorder).focused($active,equals:.find)
+            TextField("Tasks, subtasks, notes or dates",text:$m.query).textFieldStyle(.roundedBorder).focused($active,equals:.find)
             let matches = m.plan.search(m.query)
             ScrollView {
                 LazyVStack(alignment:.leading,spacing:12) {
@@ -334,6 +465,9 @@ struct Panel: View {
                             HStack {
                                 VStack(alignment:.leading,spacing:3) {
                                     Text(item.title).strikethrough(item.done)
+                                    if !m.query.isEmpty, let step = item.subtasks.first(where:{ $0.title.localizedCaseInsensitiveContains(m.query) }) {
+                                        Text("↳ " + step.title).lineLimit(1).foregroundColor(.secondary)
+                                    }
                                     if !item.note.isEmpty { Text(item.note).lineLimit(1).foregroundColor(.secondary) }
                                 }
                                 Spacer()
@@ -377,9 +511,9 @@ struct Panel: View {
                     preference("Automatically bring unfinished tasks to today",value:m.autoCarry,update:m.setAuto)
                     Divider()
                     Text("Shortcuts").font(.headline)
-                    Text("⌘E   Edit       ⌘R   Leave a note       ⌘F   Search\n⌘↑ / ↓   Reorder       ⌘L   Later       ⌘←   Today\n⌘⌫   Delete       ⌘Z   Undo       ← / →   Browse days")
+                    Text("⌘↩   Add subtask to selected task\n⌘E   Edit       ⌘R   Leave a note       ⌘F   Search\n⌘↑ / ↓   Reorder       ⌘L   Later       ⌘←   Today\n⌘⌫   Delete       ⌘Z   Undo       ← / →   Browse days")
                         .lineSpacing(6).foregroundColor(.secondary)
-                    Text("Try “Read draft tomorrow 3pm” or “买咖啡 明天”. Times are labels. Start with \\ to keep the entire title.").fixedSize(horizontal:false,vertical:true)
+                    Text("Try “Call Jo tomorrow UK time 3pm” or “买咖啡 明天”. Calendar is optional. Start with \\ to keep the entire title.").fixedSize(horizontal:false,vertical:true)
                 }.padding(.vertical,3).padding(.trailing,4)
             }
             Divider()

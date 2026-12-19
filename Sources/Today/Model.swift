@@ -7,7 +7,7 @@ enum Shortcut: String, CaseIterable {
     case optionSpace = "⌥ Space", controlOptionSpace = "⌃ ⌥ Space", commandShiftSpace = "⇧ ⌘ Space", controlOptionT = "⌃ ⌥ T"
 }
 
-enum Field: Hashable { case add, title, note, time, find }
+enum Field: Hashable { case add, subtask(UUID), title, note, time, find }
 enum Mode { case list, find, editor, settings, report }
 
 protocol LoginItem {
@@ -26,6 +26,17 @@ final class Model: ObservableObject {
     @Published var showLater = false
     @Published var selected: UUID?
     @Published var input = ""
+    @Published var expanded = Set<UUID>()
+    @Published var stepParent: UUID?
+    @Published var editingStep: UUID?
+    @Published var stepText = ""
+    @Published var offer: CalendarOffer?
+    @Published private(set) var calendarBusy = false
+    @Published private(set) var calendarError = ""
+    private var exported = [UUID:Date]()
+    private let writer: CalendarWriter?
+    var localZone: () -> TimeZone = { .current }
+    var reference: () -> Date = { Date() }
     @Published var query = ""
     @Published var draft = Entry("")
     @Published var editTime = ""
@@ -49,7 +60,8 @@ final class Model: ObservableObject {
     private var fade: DispatchWorkItem?
 
     init(book: Notebook?, now: String = Day.key(Date()), defaults: UserDefaults = .standard,
-         loginItem: LoginItem? = nil) {
+         loginItem: LoginItem? = nil, calendar: CalendarWriter? = nil) {
+        self.writer = calendar
         self.book = book
         self.defaults = defaults
         self.loginItem = loginItem
@@ -87,6 +99,7 @@ final class Model: ObservableObject {
             if read != plan {
                 history = []
                 plan = read
+                reconcile()
                 if let selected, read.day(of:selected) == nil { self.selected = nil }
             }
             problem = ""
@@ -105,6 +118,7 @@ final class Model: ObservableObject {
             if history.count >= 40 { history.removeFirst() }
             history.append(plan)
             plan = next
+            reconcile()
             return true
         } catch { problem = error.localizedDescription; return false }
     }
@@ -114,6 +128,7 @@ final class Model: ObservableObject {
         do {
             try book?.save(last)
             plan = last
+            reconcile()
             history.removeLast()
             selected = nil
             flash("Undone")
@@ -186,7 +201,109 @@ final class Model: ObservableObject {
         }
     }
 
+    private func reconcile() {
+        if let offer, !offer.matches(plan) { self.offer = nil }
+        if let id = stepParent, plan.entry(id) == nil { cancelStep() }
+        expanded = expanded.filter { plan.entry($0) != nil }
+    }
+
+    func showSteps(_ id: UUID) {
+        if expanded.contains(id) {
+            if stepParent == id { cancelStep() }
+            expanded.remove(id)
+        } else { expanded.insert(id) }
+    }
+
+    func beginStep(_ id: UUID, editing: Subtask? = nil) {
+        guard plan.entry(id) != nil else { return }
+        expanded.insert(id)
+        selected = id
+        stepParent = id
+        editingStep = editing?.id
+        stepText = editing?.title ?? ""
+        focus = .subtask(id)
+        scrollTarget = id
+    }
+
+    func cancelStep() {
+        if let id = stepParent, plan.entry(id)?.subtasks.isEmpty == true { expanded.remove(id) }
+        if let id = stepParent, focus == .subtask(id) { focus = nil }
+        stepParent = nil
+        stepText = ""
+        editingStep = nil
+    }
+
+    func saveStep() {
+        guard let id = stepParent, let item = plan.entry(id) else { return }
+        let text = stepText.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !text.isEmpty else { cancelStep(); return }
+        guard !text.contains(where:\.isNewline) else { flash("Enter one subtask at a time"); return }
+        if let editingStep {
+            guard let i = item.subtasks.firstIndex(where:{ $0.id == editingStep }) else { return }
+            if commit({ $0.change(id) { $0.subtasks[i].title = text } }) { cancelStep() }
+        } else if commit({ $0.change(id) { $0.subtasks.append(Subtask(text)) } }) {
+            stepText = ""
+            focus = .subtask(id)
+            scrollTarget = id
+        }
+    }
+
+    func changeStep(_ parent: UUID, _ id: UUID, remove: Bool = false) {
+        guard let index = plan.entry(parent)?.subtasks.firstIndex(where:{ $0.id == id }) else { return }
+        if commit({ plan in
+            plan.change(parent) {
+                if remove { $0.subtasks.remove(at:index) }
+                else { $0.subtasks[index].done.toggle() }
+            }
+        }), remove {
+            if editingStep == id { cancelStep() }
+            if plan.entry(parent)?.subtasks.isEmpty == true && stepParent != parent { expanded.remove(parent) }
+            flash("Subtask removed · ⌘Z to undo")
+        }
+    }
+
+    var capture: Capture? {
+        Capture(input,on:page,today:today,localZone:localZone(),reference:reference())
+    }
+
+    func offerCalendar(_ item: Entry, at moment: Moment? = nil) {
+        guard !calendarBusy, let day = plan.day(of:item.id), day != Day.later, let time = item.time else { return }
+        do {
+            let when = try moment ?? Moment.resolve(day:day,time:time,in:localZone())
+            if exported[item.id] == when.start {
+                flash("Already added to Calendar")
+                return
+            }
+            calendarError = ""
+            offer = CalendarOffer(id:item.id,title:item.title,moment:when)
+        } catch { flash(error.localizedDescription) }
+    }
+
+    func skipCalendar() {
+        if !calendarBusy { offer = nil; calendarError = "" }
+    }
+
+    func confirmCalendar() {
+        guard let event = offer, !calendarBusy, let writer, event.matches(plan) else { return }
+        calendarBusy = true
+        calendarError = ""
+        writer.authorize { [weak self] result in
+            guard let self, self.calendarBusy else { return }
+            defer { self.calendarBusy = false }
+            guard self.offer == event, event.matches(self.plan) else { return }
+            do {
+                try result.get()
+                try writer.save(event)
+                self.exported[event.id] = event.moment.start
+                self.offer = nil
+                self.flash("Added to Calendar")
+            } catch { self.calendarError = error.localizedDescription }
+        }
+    }
+
     func go(_ day: String) {
+        skipCalendar()
+        cancelStep()
         mode = .list
         page = day
         selected = nil
@@ -194,9 +311,12 @@ final class Model: ObservableObject {
     }
 
     func add() {
-        guard let value = Capture(input,on:page,today:today) else { return }
+        guard let value = capture, !calendarBusy else { return }
+        if let issue = value.issue { flash(issue); return }
         if commit({ $0.pages[value.day,default:[]].append(value.entry) }) {
             input = ""
+            skipCalendar()
+            if let moment = value.moment { offerCalendar(value.entry,at:moment) }
             if value.day == Day.later { showLater = true }
             if value.day != page && value.day != Day.later { flash("Added for " + Day.label(value.day)) }
             else { scrollTarget = value.entry.id }
@@ -255,8 +375,14 @@ final class Model: ObservableObject {
         if editTime.isEmpty { value.time = nil }
         else if let clock = Day.time(editTime) { value.time = clock }
         else { flash("Use 24-hour time, like 14:30"); return }
-        guard plan.entry(value.id) != nil else { flash("Task changed on disk. Reopen it."); return }
+        guard let old = plan.entry(value.id) else { flash("Task changed on disk. Reopen it."); return }
+        var instant: Moment?
+        if value.time != old.time, let time = value.time, let day = plan.day(of:value.id), day != Day.later {
+            do { instant = try Moment.resolve(day:day,time:time,in:localZone()) }
+            catch { flash(error.localizedDescription); return }
+        }
         if commit({ $0.change(value.id) { $0 = value } }) {
+            if let instant { offerCalendar(value,at:instant) }
             draft = Entry("")
             mode = .list
             focus = nil
@@ -268,6 +394,9 @@ final class Model: ObservableObject {
 
     func reveal(_ item: Entry, on day: String) {
         go(day == Day.later ? today : day)
+        if !query.isEmpty && item.subtasks.contains(where:{ $0.title.localizedCaseInsensitiveContains(query) }) {
+            expanded.insert(item.id)
+        }
         if day == Day.later { showLater = true }
         selected = item.id
         DispatchQueue.main.async { self.scrollTarget = item.id }
@@ -310,7 +439,10 @@ final class Model: ObservableObject {
         let code = e.keyCode
         let key = e.charactersIgnoringModifiers?.lowercased()
         if (NSApp.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() == true { return false }
+        if calendarBusy { return true }
         if code == 53 {
+            if mode == .list && stepParent != nil { cancelStep(); return true }
+            if mode == .list && offer != nil { skipCalendar(); return true }
             if mode == .list { hide?() }
             else { focus = nil; draft = Entry(""); mode = .list }
             return true
@@ -324,7 +456,7 @@ final class Model: ObservableObject {
             if key == "f" { find(); return true }
             if key == "n" { selected = nil; focus = .add; return true }
             if key == "," { mode = .settings; focus = nil; return true }
-            if key == "z" && (focus == nil || input.isEmpty) { undo(); return true }
+            if key == "z" && (focus == nil || (focus == .add && input.isEmpty) || (stepParent != nil && stepText.isEmpty && focus != .add)) { undo(); return true }
         }
         if focus != nil && !(focus == .add && input.isEmpty && [125,126].contains(code)) { return false }
         if f.isEmpty {
@@ -340,6 +472,7 @@ final class Model: ObservableObject {
                 scrollTarget = id
             case 124: move(id,to:Day.offset(page,1))
             case 123: move(id,to:today)
+            case 36: beginStep(id)
             case 51: remove(id)
             default:
                 if key == "r" { edit(entry, field:.note) }

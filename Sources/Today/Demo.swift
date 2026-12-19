@@ -14,6 +14,8 @@ enum Demo {
         NSApp.appearance = NSAppearance(named:.aqua)
         let m = Model(book:nil,now:"2026-05-11")
         m.shortcut = .optionSpace
+        m.localZone = { TimeZone(identifier:"America/New_York")! }
+        m.reference = { ISO8601DateFormatter().date(from:"2026-05-11T12:00:00Z")! }
         let article = Entry("Finish the field notes")
         let ticket = Entry("Book train tickets")
         let copy = Entry("Review the print proof",time:"14:30")
@@ -74,7 +76,7 @@ enum Demo {
             label.draw(at:NSPoint(x:start+extra,y:34))
             NSGraphicsContext.restoreGraphicsState()
             frames.append((bitmap.cgImage!,seconds))
-            if frames.count == 1 || frames.count == 10 || frames.count == 13 {
+            if [1,10,13,14,15,16,17,18,19].contains(frames.count) {
                 try? bitmap.representation(using:.png,properties:[:])?.write(to:folder.appendingPathComponent("preview-\(frames.count).png"))
             }
         }
@@ -104,6 +106,25 @@ enum Demo {
         m.go(m.today)
         m.mode = .report
         snap("Finished tasks make a weekly log.",1.7)
+        m.go(Day.offset(m.today,1))
+        m.beginStep(article.id)
+        m.stepText = "Choose three photos"
+        m.saveStep()
+        m.stepText = "Check the trail names"
+        snap("Break it into a couple of steps.",1.5,"⌘ Return")
+        m.saveStep()
+        m.cancelStep()
+        m.changeStep(article.id,m.plan.entry(article.id)!.subtasks[0].id)
+        snap("Check off one step at a time.",1.6)
+        m.showSteps(article.id)
+        m.selected = nil
+        snap("Fold the details away.",1.3)
+        m.input = "Call Jo UK time 3pm"
+        snap("See London time in New York.",2)
+        m.add()
+        snap("Add it to Calendar if you like.",2.3)
+        m.skipCalendar()
+        snap("Or just keep it on your list.",1.6,"Esc")
         guard let dest = CGImageDestinationCreateWithURL(target as CFURL,UTType.gif.identifier as CFString,frames.count,nil) else { fatalError() }
         CGImageDestinationSetProperties(dest,[kCGImagePropertyGIFDictionary:[kCGImagePropertyGIFLoopCount:0]] as CFDictionary)
         for frame in frames {

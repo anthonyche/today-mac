@@ -75,7 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     override init() {
         let root = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
             .appendingPathComponent("Today",isDirectory:true)
-        model = Model(book:Notebook(root),loginItem:SMAppService.mainApp)
+        model = Model(book:Notebook(root),loginItem:SMAppService.mainApp,calendar:SystemCalendar())
         super.init()
     }
 
@@ -195,7 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func show() {
         if !NSApp.isActive { previous = NSWorkspace.shared.frontmostApplication }
         model.refresh()
-        if model.mode == .list && model.input.isEmpty {
+        if model.mode == .list && model.input.isEmpty && model.stepParent == nil && model.offer == nil {
             model.go(model.today)
             model.focus = .add
         }
@@ -214,7 +214,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationDidResignActive(_ notification: Notification) {
-        if !switchingPolicy && NSApp.modalWindow == nil { panel.orderOut(nil) }
+        if !model.calendarBusy && !switchingPolicy && NSApp.modalWindow == nil { panel.orderOut(nil) }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
