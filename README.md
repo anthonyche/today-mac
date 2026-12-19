@@ -2,12 +2,14 @@
   <img src="docs/icon.png" width="84" alt="">
 </p>
 <h1 align="center">Today</h1>
-<p align="center">A small daily list for Mac. Add a time when it matters.</p>
+<p align="center"><strong>Clarity without distraction.</strong></p>
 <p align="center"><a href="https://github.com/anthonyche/today-mac/releases/latest">Download for Mac</a> · <a href="#build-on-your-mac">Build from source</a> · <a href="README.zh-CN.md">简体中文</a></p>
 
 I wanted a place to plan my day without scheduling every hour of it.
 
-Press **⌥ Space** from whatever you're working on. Type **Finish the field notes** and hit **Return**. Add **Call Jo 2pm** on the next line. Both appear on today's list. Only the call has a time.
+> Press <kbd>⌥ Space</kbd><br>
+> ☐ Call Jo · 2pm<br>
+> ☐ Finish the draft
 
 <p align="center">
   <img src="docs/demo.gif" alt="Adding an untimed task, moving it up, checking it off, then carrying field notes and a next step into tomorrow." width="640">
@@ -17,7 +19,7 @@ Press **⌥ Space** from whatever you're working on. Type **Finish the field not
 
 Drag the task you want to start with to the top. If the call interrupts your writing, select the task and press **⌘R** to leave yourself a line.
 
-> **Finish the field notes**<br>
+> **Finish the draft**<br>
 > ↳ Start with the photos from the north trail.
 
 Save with **⌘Return**. Press **⌘→** to move it to tomorrow. The note comes with it, right under the title, so you know where to start.
@@ -29,6 +31,8 @@ For anything left over, you can bring it forward, tuck it into **Later**, or lea
 ## Getting started
 
 Download the [latest release](https://github.com/anthonyche/today-mac/releases/latest), unzip it, and drag **Today.app** to Applications. Open it once. Look for the sunrise in your menu bar. The app runs on macOS 13 or later, on Apple silicon and Intel.
+
+Press **⌥ Space** from any app. Type `Call Jo 2pm` and hit **Return**. Add `Finish the draft` the same way. Press **Esc** to get back to work.
 
 The download is ad-hoc signed and hasn't been notarized by Apple. macOS may block it. You can [build locally](#build-on-your-mac) with Apple's Command Line Tools.
 

@@ -1,19 +1,21 @@
 <p align="center"><img src="docs/icon.png" width="84" alt=""></p>
 <h1 align="center">Today</h1>
-<p align="center">今天有几件想做的事，写下来就好。</p>
+<p align="center"><strong>Clarity without distraction.</strong></p>
 <p align="center"><a href="https://github.com/anthonyche/today-mac/releases/latest">下载 Mac 版</a> · <a href="README.md">English</a></p>
 
 我想安排好今天要做的事，不想把每个小时都排满。
 
-在任何窗口按 **⌥ 空格**，写下「整理徒步笔记」，回车。下一行写「给小乔打电话 14:00」。两件事都在今天的清单里，只有电话旁边标着时间。
+> 按下 <kbd>⌥ 空格</kbd><br>
+> ☐ 给小乔打电话 · 14:00<br>
+> ☐ 写完初稿
 
 <p align="center"><img src="docs/demo.gif" width="640" alt="写下一件事，调整顺序，留下下次从哪里继续的备注，再把它带到明天。"></p>
 
 ## 明天从哪里接着做？
 
-把想先做的事拖到最上面。笔记写到一半，该打电话了。选中任务，按 **⌘R** 给自己留一句话。
+把想先做的事拖到最上面。初稿写到一半，该打电话了。选中任务，按 **⌘R** 给自己留一句话。
 
-> **整理徒步笔记**<br>
+> **写完初稿**<br>
 > ↳ 从北线的照片开始，前两段已经写完了。
 
 按 **⌘Return** 保存，再按 **⌘→** 把任务移到明天。下次打开，备注就在任务标题下面。完成后打个勾，这件事就会出现在 **Last 7 days** 里。写周报时，可以直接复制或保存最近七天的完成清单。
@@ -23,6 +25,8 @@
 ## 安装
 
 适用于 macOS 13 及以上的 Apple 芯片和 Intel Mac。解压[最新版本](https://github.com/anthonyche/today-mac/releases/latest)，把 **Today.app** 拖进「应用程序」，打开一次。菜单栏里会出现日出图标。应用界面为英文，可直接输入中文。
+
+在任何窗口按 **⌥ 空格**，输入 `给小乔打电话 14:00`，回车。下一行输入 `写完初稿`，再按回车。按 **Esc** 回到原来的窗口。
 
 发布包采用本地临时签名，尚未经过 Apple 公证，macOS 可能阻止首次打开。已安装 Apple Command Line Tools 和 Swift 5.9 或更高版本的用户，也可以在项目目录中运行 `make install`，本地编译并启动应用。
 
