@@ -12,8 +12,10 @@ I wanted a place to plan my day without scheduling every hour of it.
 > ☐ Finish the draft
 
 <p align="center">
-  <img src="docs/demo.gif" alt="Adding an untimed task, moving it up, checking it off, then carrying field notes and a next step into tomorrow." width="640">
+  <img src="docs/demo.gif" alt="Adding and folding subtasks, dragging a task to Later, converting London time to New York and confirming an optional Calendar event." width="640">
 </p>
+
+*The demo uses a sample list and a simulated calendar.*
 
 ## Pick up where you left off
 
@@ -83,7 +85,7 @@ Leave a space before a trailing date or time. You can use `YYYY-MM-DD`, `today`,
 | **⌘F** · **⌘,** | Search tasks, subtasks, notes and dates · preferences |
 | **Esc** | Back or hide |
 
-Double-click a row to edit. The row menu has the same actions. Drag between rows or onto the day or Later heading.
+Double-click a row to edit. The row menu has the same actions. Drag between rows, or drop a task anywhere in Later, even when folded. Drag it back to the day when you’re ready.
 
 ## Your files
 
