@@ -85,8 +85,29 @@ struct CheckPreferences {
         precondition(model.loginStatus == .enabled && model.loginIssue.isEmpty)
         print("PASS  Login error recovery")
 
+        checkDrops(defaults)
         checkTasks(defaults)
         checkCalendar(defaults)
+    }
+
+    static func checkDrops(_ defaults: UserDefaults) {
+        let m = Model(book:nil,now:"2026-12-19",defaults:defaults)
+        let a = Entry("First",note:"Keep",subtasks:[Subtask("Done",done:true)])
+        let b = Entry("Second"), c = Entry("Third")
+        m.plan = Plan([m.today:[a,b,c]])
+        precondition(!m.showLater)
+        precondition(m.drop(a.id,before:nil,on:Day.later))
+        precondition(m.showLater && m.later == [a] && m.todayEntries == [b,c])
+        precondition(m.drop(a.id,before:c.id,on:m.today))
+        precondition(m.todayEntries == [b,a,c] && m.later.isEmpty)
+        precondition(m.drop(b.id,before:c.id,on:m.today))
+        precondition(m.todayEntries == [a,b,c])
+        m.undo()
+        precondition(m.todayEntries == [b,a,c])
+        precondition(!m.drop(a.id,before:b.id,on:Day.later) && !m.drop(UUID(),before:nil,on:Day.later))
+        m.problem = "Simulated conflict"
+        precondition(!m.drop(a.id,before:nil,on:Day.later) && m.todayEntries == [b,a,c])
+        print("PASS  Later drops, reverse moves, order, undo and invalid targets")
     }
 
     static func checkTasks(_ defaults: UserDefaults) {
