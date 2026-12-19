@@ -8,12 +8,12 @@
     <key>CFBundleExecutable</key><string>Today</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleIconFile</key><string>Today.icns</string>
-    <key>CFBundleVersion</key><string>6</string>
-    <key>CFBundleShortVersionString</key><string>0.2.3</string>
+    <key>CFBundleVersion</key><string>7</string>
+    <key>CFBundleShortVersionString</key><string>0.3.0</string>
     <key>NSCalendarsWriteOnlyAccessUsageDescription</key>
-    <string>Add the title and time of a task you confirm to your default calendar.</string>
+    <string>Add the title and time to your default calendar when you confirm. A meeting link is included only if you select it.</string>
     <key>NSCalendarsUsageDescription</key>
-    <string>Today uses calendar access only to add events you confirm. It does not read your events.</string>
+    <string>Today only adds events you confirm, with an optional meeting link. It does not read your events.</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
