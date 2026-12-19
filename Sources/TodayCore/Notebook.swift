@@ -21,10 +21,37 @@ public enum Markdown {
     public static func decode(_ text: String, day: String) throws -> [Entry] {
         var items: [Entry] = []
         var heading = false
+        var hasMetadata = false
+        var hasNow = false
         for (index,line) in text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n").enumerated() {
             let error = NotebookError.format(day, index+1)
             if line.trimmingCharacters(in: .whitespaces).isEmpty { continue }
             if line == "# " + day && items.isEmpty && !heading { heading = true; continue }
+            let prefix = "  <!-- today: "
+            if line.hasPrefix(prefix), line.hasSuffix(" -->") {
+                guard !items.isEmpty, !hasMetadata else { throw error }
+                hasMetadata = true
+                let i = items.count - 1
+                let fields = line.dropFirst(prefix.count).dropLast(4).split(separator:" ")
+                guard !fields.isEmpty else { throw error }
+                var keys = Set<Substring>()
+                for field in fields {
+                    let key = field.prefix { $0 != "=" }
+                    guard keys.insert(key).inserted else { throw error }
+                    if field == "now" {
+                        if items[i].open && day != Day.later {
+                            guard !hasNow else { throw error }
+                            items[i].isNow = true
+                            hasNow = true
+                        }
+                    } else if field.hasPrefix("q="), let q = Quadrant(rawValue:String(field.dropFirst(2))) {
+                        items[i].quadrant = q
+                    } else if field.hasPrefix("done="), let n = Int(field.dropFirst(5)), n > 0, n < Int.max {
+                        if items[i].done { items[i].completionOrder = n }
+                    } else { throw error }
+                }
+                continue
+            }
             if line.hasPrefix("  > ") && !items.isEmpty {
                 let j = items.count - 1
                 let value = String(line.dropFirst(4))
@@ -51,6 +78,7 @@ public enum Markdown {
                 title = String(title[space...].dropFirst())
             }
             guard !title.trimmingCharacters(in: .whitespaces).isEmpty else { throw error }
+            hasMetadata = false
             items.append(Entry(title,time:clock,done:mark.lowercased() == "- [x] ", parked:mark == "- [-] "))
         }
         return items

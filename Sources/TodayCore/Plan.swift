@@ -59,6 +59,19 @@ public struct Subtask: Equatable, Identifiable {
     public var markdown: String { "  - [\(done ? "x" : " ")] " + title }
 }
 
+public enum Quadrant: String, CaseIterable {
+    case both = "important-urgent", important, urgent, neither
+
+    public var label: String {
+        switch self {
+        case .both: return "Important · Urgent"
+        case .important: return "Important · Not urgent"
+        case .urgent: return "Not important · Urgent"
+        case .neither: return "Not important · Not urgent"
+        }
+    }
+}
+
 public struct Entry: Equatable, Identifiable {
     public var id = UUID()
     public var title: String
@@ -67,6 +80,10 @@ public struct Entry: Equatable, Identifiable {
     public var done: Bool
     public var parked: Bool
     public var subtasks: [Subtask]
+    public var quadrant: Quadrant?
+    public var isNow = false
+    public var completionOrder: Int?
+
     public var completedSteps: Int { subtasks.filter(\.done).count }
     public var open: Bool { !done && !parked }
 
@@ -84,8 +101,20 @@ public struct Entry: Equatable, Identifiable {
         let mark = done ? "x" : parked ? "-" : " "
         let prefix = time.map { "@\($0) " } ?? ""
         let text = title.hasPrefix("@") && prefix.isEmpty ? "@" + title : title
-        let body = note.isEmpty ? "" : "\n" + note.components(separatedBy: "\n").map { "  > " + $0 }.joined(separator: "\n")
-        return (["- [\(mark)] " + prefix + text + body] + subtasks.map(\.markdown)).joined(separator:"\n")
+
+        var lines = ["- [\(mark)] " + prefix + text]
+        if !planningFields.isEmpty { lines.append("  <!-- today: \(planningFields.joined(separator:" ")) -->") }
+        if !note.isEmpty { lines += note.components(separatedBy:"\n").map { "  > " + $0 } }
+        return (lines + subtasks.map(\.markdown)).joined(separator:"\n")
+    }
+
+    // Keep ordinary checklists unchanged. Metadata is separate from editable text.
+    var planningFields: [String] {
+        var fields: [String] = []
+        if let quadrant { fields.append("q=" + quadrant.rawValue) }
+        if isNow && open { fields.append("now") }
+        if done, let completionOrder { fields.append("done=\(completionOrder)") }
+        return fields
     }
 }
 
@@ -107,10 +136,41 @@ public struct Plan: Equatable {
         update(&pages[d]![index])
     }
 
+    // Now is exclusive. Switching focus is one undoable change.
+    public mutating func toggleNow(_ id: UUID, today: String) {
+        guard day(of:id) == today, let item = entry(id), item.open else { return }
+        for key in Array(pages.keys) {
+            for index in pages[key]!.indices where pages[key]![index].isNow {
+                pages[key]![index].isNow = false
+            }
+        }
+        if !item.isNow { change(id) { $0.isNow = true } }
+    }
+
+    public mutating func toggleDone(_ id: UUID) {
+        guard let day = day(of:id) else { return }
+        var last = pages[day]?.compactMap(\.completionOrder).max() ?? 0
+        // A hand-edited Markdown file can use the largest supported number.
+        if last >= Int.max - 1, let rows = pages[day] {
+            let ordered = rows.indices.filter { rows[$0].done }.sorted {
+                (rows[$0].completionOrder ?? 0) < (rows[$1].completionOrder ?? 0)
+            }
+            for (rank,index) in ordered.enumerated() { pages[day]![index].completionOrder = rank + 1 }
+            last = ordered.count
+        }
+        change(id) {
+            $0.done.toggle()
+            $0.parked = false
+            $0.isNow = false
+            $0.completionOrder = $0.done ? last + 1 : nil
+        }
+    }
+
     public mutating func move(_ id: UUID, to dest: String, at index: Int? = nil) {
         guard let d = day(of: id), let i = pages[d]?.firstIndex(where: { $0.id == id }) else { return }
         var e = pages[d]!.remove(at: i)
         e.parked = false
+        if d != dest { e.isNow = false }
         let count = pages[dest]?.count ?? 0
         pages[dest, default: []].insert(e, at: max(0, min(index ?? count, count)))
     }
@@ -126,13 +186,15 @@ public struct Plan: Equatable {
 
     public mutating func carry(before today: String, to target: String?) {
         for key in pages.keys.sorted() where key != Day.later && key < today {
-            let items = pages[key, default: []].filter(\.open)
+            var items = pages[key, default: []].filter(\.open)
+            for i in items.indices { items[i].isNow = false }
             if let target {
                 pages[key]?.removeAll(where: \.open)
                 pages[target, default: []].append(contentsOf: items)
             } else {
                 for i in pages[key, default: []].indices where pages[key]![i].open {
                     pages[key]![i].parked = true
+                    pages[key]![i].isNow = false
                 }
             }
         }
@@ -157,6 +219,8 @@ public struct Plan: Equatable {
                 out += "\n## \(d)\n" + done.map { entry in
                     // A weekly update can be shared. Keep invitation tokens in the notebook.
                     var summary = entry
+                    summary.quadrant = nil
+                    summary.completionOrder = nil
                     let meeting = entry.meeting
                     summary.title = meeting.title
                     summary.note = meeting.note
