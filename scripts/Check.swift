@@ -26,7 +26,9 @@ struct Check {
             ("Markdown round-trip", t.testRoundTrip), ("Reordering and notes", t.testMovement),
             ("Review and carry", t.testReviewAcrossGapsAndDismissal), ("Weekly window", t.testWeeklyWindow),
             ("Persistence", t.testPersistenceAndMove), ("External edits", t.testExternalEdit),
-            ("Interrupted moves", t.testInterruptedMove)
+            ("Interrupted moves", t.testInterruptedMove),
+            ("Time zones and literal input", t.testZones), ("Local day boundaries", t.testRollover),
+            ("DST offsets, gaps and folds", t.testDaylightSaving), ("Nested Markdown and persistence", t.testSubtasks)
         ]
         for (name, body) in tests {
             defer { t.tearDown() }

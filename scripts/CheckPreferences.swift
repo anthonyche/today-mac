@@ -21,6 +21,21 @@ private final class FakeLoginItem: LoginItem {
     }
 }
 
+private final class FakeCalendar: CalendarWriter {
+    var requests = 0
+    var saved = [CalendarOffer]()
+    var fail = false
+    var reply: ((Result<Void,Error>) -> Void)?
+    func authorize(_ completion: @escaping (Result<Void,Error>) -> Void) {
+        requests += 1
+        reply = completion
+    }
+    func save(_ offer: CalendarOffer) throws {
+        if fail { throw SystemCalendar.Failure.unavailable }
+        saved.append(offer)
+    }
+}
+
 @main
 struct CheckPreferences {
     static func main() {
@@ -69,5 +84,109 @@ struct CheckPreferences {
         model.setLogin(true)
         precondition(model.loginStatus == .enabled && model.loginIssue.isEmpty)
         print("PASS  Login error recovery")
+
+        checkTasks(defaults)
+        checkCalendar(defaults)
+    }
+
+    static func checkTasks(_ defaults: UserDefaults) {
+        let m = Model(book:nil,now:"2026-12-19",defaults:defaults)
+        m.input = "Write a paper"
+        m.add()
+        let id = m.todayEntries[0].id
+        m.beginStep(id)
+        m.stepText = "Draft"
+        m.saveStep()
+        m.stepText = "Proofread 3pm"
+        m.saveStep()
+        m.cancelStep()
+        precondition(m.expanded.contains(id) && m.todayEntries[0].subtasks.count == 2 && m.offer == nil)
+        let first = m.todayEntries[0].subtasks[0]
+        m.changeStep(id,first.id)
+        precondition(m.todayEntries[0].completedSteps == 1 && !m.todayEntries[0].done)
+        m.beginStep(id,editing:first)
+        m.stepText = "Outline"
+        m.saveStep()
+        precondition(m.todayEntries[0].subtasks.first?.title == "Outline" && m.todayEntries[0].completedSteps == 1)
+        m.showSteps(id)
+        precondition(!m.expanded.contains(id))
+        m.query = "outlin"
+        m.reveal(m.todayEntries[0],on:m.today)
+        precondition(m.expanded.contains(id))
+        m.changeStep(id,first.id,remove:true)
+        precondition(m.todayEntries[0].subtasks.count == 1)
+        m.undo()
+        precondition(m.todayEntries[0].completedSteps == 1)
+        m.move(id,to:Day.later)
+        precondition(m.later[0].subtasks.count == 2)
+        print("PASS  Create, edit, check, fold, find, delete, undo and move subtasks")
+    }
+
+    static func checkCalendar(_ defaults: UserDefaults) {
+        let calendar = FakeCalendar()
+        let m = Model(book:nil,now:"2026-12-19",defaults:defaults,calendar:calendar)
+        m.reference = { ISO8601DateFormatter().date(from:"2026-12-19T16:00:00Z")! }
+        m.localZone = { TimeZone(identifier:"America/New_York")! }
+        for text in ["Write chapter", "Read tomorrow", "Buy later 3pm", "\\Call UK time 3pm"] {
+            m.input = text
+            m.add()
+            precondition(m.offer == nil)
+        }
+        m.input = "Call Jo UK time 3pm"
+        m.add()
+        let call = m.todayEntries.last!
+        precondition(call.title == "Call Jo" && call.time == "10:00" && m.offer?.minutes == 30)
+        m.skipCalendar()
+        m.confirmCalendar()
+        precondition(m.plan.entry(call.id) == call && calendar.requests == 0)
+        m.edit(call)
+        m.draft.note = "For my eyes only"
+        m.saveEdit()
+        precondition(m.offer == nil)
+        m.edit(m.plan.entry(call.id)!)
+        m.editTime = "11:00"
+        m.saveEdit()
+        precondition(m.offer?.moment.time == "11:00" && calendar.requests == 0)
+        print("PASS  Untimed tasks, skipping, local notes and explicit time edits")
+
+        m.confirmCalendar()
+        m.confirmCalendar()
+        precondition(m.calendarBusy && calendar.requests == 1 && calendar.saved.isEmpty)
+        calendar.reply?(.failure(SystemCalendar.Failure.denied))
+        precondition(!m.calendarBusy && !m.calendarError.isEmpty && calendar.saved.isEmpty)
+        precondition(m.plan.entry(call.id)?.time == "11:00")
+        calendar.fail = true
+        m.confirmCalendar()
+        calendar.reply?(.success(()))
+        precondition(!m.calendarBusy && !m.calendarError.isEmpty && calendar.saved.isEmpty)
+        calendar.fail = false
+        m.offer?.minutes = 45
+        m.confirmCalendar()
+        calendar.reply?(.success(()))
+        calendar.reply?(.success(()))
+        precondition(m.offer == nil && calendar.saved.count == 1)
+        let event = calendar.saved[0]
+        precondition(event.title == "Call Jo" && event.end.timeIntervalSince(event.moment.start) == 2700)
+        precondition(event.moment.start == ISO8601DateFormatter().date(from:"2026-12-19T16:00:00Z")!)
+        m.offerCalendar(m.plan.entry(call.id)!)
+        precondition(m.offer == nil)
+        print("PASS  Denial, no writable calendar, retry, duration and duplicate protection")
+
+        m.input = "Morning call 2026-12-20 UK time 01:30"
+        m.add()
+        precondition(m.offer?.moment.day == m.today && m.offer?.moment.time == "20:30")
+        m.confirmCalendar()
+        m.undo()
+        calendar.reply?(.success(()))
+        precondition(calendar.saved.count == 1 && m.offer == nil && !m.calendarBusy)
+        m.input = "Meeting 2027-03-28 UK time 01:30"
+        m.add()
+        precondition(m.offer == nil && !m.input.isEmpty && m.plan.search("Meeting").isEmpty)
+        m.input = "Call Jo tomorrow UK time 3pm"
+        m.add()
+        m.confirmCalendar()
+        calendar.reply?(.success(()))
+        precondition(calendar.saved.count == 2 && calendar.saved.last?.moment.start == ISO8601DateFormatter().date(from:"2026-12-20T15:00:00Z")!)
+        print("PASS  Cross-day consent, stale requests, invalid times and UK event instant")
     }
 }
