@@ -1,0 +1,133 @@
+import Foundation
+#if STANDALONE
+class TestCase { func tearDown() {} }
+#else
+import XCTest
+@testable import TodayCore
+typealias TestCase = XCTestCase
+#endif
+
+final class TodayTests: TestCase {
+    let now = "2026-12-19"
+    let old = "2026-12-18"
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    override func tearDown() { try? FileManager.default.removeItem(at:root) }
+
+    func capture(_ s:String) -> Capture? { Capture(s,on:now,today:now) }
+
+    func testPlainCapture() {
+        XCTAssertNil(capture("   "))
+        XCTAssertEqual(capture("  Write a draft  ")?.entry.title,"Write a draft")
+        XCTAssertNil(capture("Write")?.entry.time)
+        XCTAssertEqual(capture("Revisit later")?.day,Day.later)
+        XCTAssertEqual(capture("Tomorrow")?.entry.title,"Tomorrow")
+        XCTAssertEqual(capture("\\Buy tickets tomorrow")?.entry.title,"Buy tickets tomorrow")
+    }
+
+    func testCaptureTimes() {
+        XCTAssertEqual(capture("Meeting next Friday 3pm")?.day,"2026-12-25")
+        XCTAssertEqual(capture("Meeting next Friday 3pm")?.entry.time,"15:00")
+        XCTAssertEqual(capture("读书 明天 9:05")?.day,"2026-12-20")
+        XCTAssertEqual(capture("Read 2027-01-01 12am")?.entry.time,"00:00")
+        XCTAssertEqual(capture("Read 2027-01-01 12pm")?.day,"2027-01-01")
+        XCTAssertEqual(capture("Draft 24:10")?.entry.title,"Draft 24:10")
+        XCTAssertNil(Day.date("2026-02-29"))
+        XCTAssertEqual(Day.offset("2028-02-28",1),"2028-02-29")
+        XCTAssertEqual(Day.offset("2026-12-31",1),"2027-01-01")
+    }
+
+    func testRoundTrip() throws {
+        let page = [Entry("Read",time:"08:30",note:"page 6\nrevision B"),
+                    Entry("@09:18 literal"),Entry("Done",done:true),Entry("休息",parked:true)]
+        let text = Markdown.encode(page,day:now)
+        let decoded = try Markdown.decode(text,day:now)
+        XCTAssertEqual(decoded.map(\.markdown),page.map(\.markdown))
+        XCTAssertEqual(decoded[0].note,page[0].note)
+        XCTAssertEqual(decoded[1].title,page[1].title)
+        XCTAssertTrue(decoded[3].parked)
+        XCTAssertThrowsError(try Markdown.decode("# Unknown\npersonal notes",day:now))
+    }
+
+    func testMovement() {
+        let a = Entry("A",note:"resume here"), b = Entry("B")
+        var p = Plan([now:[a,b]])
+        p.reorder(a.id,by:1)
+        XCTAssertEqual(p.pages[now],[b,a])
+        p.move(a.id,to:Day.later)
+        XCTAssertEqual(p.pages[Day.later],[a])
+        XCTAssertEqual(p.pages[now],[b])
+        XCTAssertEqual(p.search("RESUME").first?.1.id,a.id)
+    }
+
+    func testReviewAcrossGapsAndDismissal() {
+        var p = Plan([old:[Entry("A"),Entry("B",done:true)],"2026-10-01":[Entry("C")],
+                      Day.later:[Entry("D")],now:[Entry("E")],"2027-01-01":[Entry("F")]])
+        XCTAssertEqual(p.unfinished(before:now).map(\.title),["C","A"])
+        var dismissed = p
+        dismissed.carry(before:now,to:nil)
+        XCTAssertTrue(dismissed.unfinished(before:now).isEmpty)
+        XCTAssertTrue(dismissed.pages[old]![0].parked)
+        XCTAssertTrue(dismissed.pages[old]![1].done)
+        p.carry(before:now,to:now)
+        p.carry(before:now,to:now)
+        XCTAssertEqual(p.pages[now]?.map(\.title),["E","C","A"])
+        XCTAssertEqual(p.pages[old]?.map(\.title),["B"])
+        XCTAssertEqual(p.pages[Day.later]?.count,1)
+    }
+
+    func testWeeklyWindow() {
+        let p = Plan([Day.offset(now,-7):[Entry("Before",done:true)],Day.offset(now,-6):[Entry("First",done:true)],
+                      now:[Entry("End",done:true),Entry("Pending")],Day.later:[Entry("Backlog",done:true)]])
+        let report = p.report(ending:now)
+        XCTAssertTrue(report.contains("First") && report.contains("End"))
+        for s in ["Pending","Before","Backlog"] { XCTAssertFalse(report.contains(s)) }
+    }
+
+    func testPersistenceAndMove() throws {
+        let db = Notebook(root)
+        var p = try db.load()
+        let task = Entry("蓝莓",time:"12:00",note:"Blue")
+        p.pages[old] = [task]
+        try db.save(p)
+        p.move(task.id,to:now)
+        try db.save(p)
+        let loaded = try Notebook(root).load()
+        XCTAssertEqual(loaded.pages[now]?.first?.markdown,task.markdown)
+        XCTAssertTrue(loaded.unfinished(before:now).isEmpty)
+        XCTAssertEqual(loaded.search("蓝莓").count,1)
+        XCTAssertTrue(try db.load() == p)
+    }
+
+    func testExternalEdit() throws {
+        let db = Notebook(root)
+        var p = try db.load()
+        p.pages[now] = [Entry("Initial")]
+        try db.save(p)
+        let f = root.appendingPathComponent(now+".md")
+        let data = "- [ ] Edited in another app"
+        try data.write(to:f,atomically:true,encoding:.utf8)
+        XCTAssertThrowsError(try db.save(Plan([now:[]])))
+        XCTAssertEqual(try String(contentsOf:f,encoding:.utf8),data)
+        XCTAssertEqual(try db.load().pages[now]?.first?.title,"Edited in another app")
+        try "unexpected content".write(to:f,atomically:true,encoding:.utf8)
+        XCTAssertThrowsError(try db.load())
+        XCTAssertEqual(try String(contentsOf:f,encoding:.utf8),"unexpected content")
+    }
+
+    func testInterruptedMove() throws {
+        let db = Notebook(root)
+        var p = try db.load()
+        p.pages[old] = [Entry("Keep once")]
+        try db.save(p)
+        let from = root.appendingPathComponent(old+".md")
+        let original = try Data(contentsOf:from)
+        let empty = Data(Markdown.encode([],day:old).utf8)
+        let dest = Data(Markdown.encode(p.pages[old]!,day:now).utf8)
+        let patches = [["day":old,"old":original.base64EncodedString(),"new":empty.base64EncodedString()],
+                       ["day":now,"new":dest.base64EncodedString()]]
+        try JSONEncoder().encode(patches).write(to:root.appendingPathComponent(".pending.json"))
+        try empty.write(to:from)
+        XCTAssertEqual(try Notebook(root).load().search("Keep once").map(\.0),[now])
+        XCTAssertFalse(FileManager.default.fileExists(atPath:root.appendingPathComponent(".pending.json").path))
+    }
+}
