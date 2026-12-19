@@ -36,6 +36,100 @@ final class TodayTests: TestCase {
         XCTAssertEqual(Day.offset("2026-12-31",1),"2027-01-01")
     }
 
+    private func ny(_ text: String, at reference: String = "2026-12-19T17:00:00Z") -> Capture {
+        Capture(text,on:now,today:now,localZone:TimeZone(identifier:"America/New_York")!,
+                reference:ISO8601DateFormatter().date(from:reference)!)!
+    }
+
+    func testZones() {
+        for text in ["Call Jo UK time 3pm", "Call Jo at 3 pm UK time", "UK time 15:00 Call Jo",
+                     "Call Jo 15:00 Europe/London","Call Jo 英国时间15:00","Call Jo London time 3:00pm"] {
+            let v = ny(text)
+            XCTAssertEqual(v.entry.title,"Call Jo")
+            XCTAssertEqual(v.entry.time,"10:00")
+            XCTAssertEqual(v.day,now)
+            XCTAssertNil(v.issue)
+            XCTAssertTrue(v.preview?.contains("New York") == true)
+            XCTAssertEqual(v.moment?.start,ISO8601DateFormatter().date(from:"2026-12-19T15:00:00Z"))
+        }
+        XCTAssertEqual(ny("视频会议英国时间15:00").entry.title,"视频会议")
+        XCTAssertEqual(ny("视频会议英国时间15:00").entry.time,"10:00")
+        XCTAssertEqual(ny("Call Jo UK time at 3pm").entry.time,"10:00")
+        XCTAssertEqual(ny("Meeting 3pm with Jo").entry.title,"Meeting with Jo")
+        XCTAssertTrue(ny("Call Jo UK time 3pm ET").issue != nil)
+        XCTAssertEqual(ny("Call Jo 3pm").entry.time,"15:00")
+        XCTAssertEqual(ny("Call Jo 3 pm tomorrow").day,"2026-12-20")
+        XCTAssertEqual(ny("Call Jo tomorrow UK time 3pm").day,"2026-12-20")
+        XCTAssertEqual(ny("Call Jo UK time 3pm tomorrow").day,"2026-12-20")
+        XCTAssertEqual(ny("Coffee 8:30am PT").entry.time,"11:30")
+        XCTAssertEqual(ny("Coffee 8:30am Asia/Kolkata").entry.time,"22:00")
+        XCTAssertEqual(ny("UK time discussion").entry.title,"UK time discussion")
+        XCTAssertNil(ny("\\Call Jo UK time 3pm").moment)
+        XCTAssertTrue(ny("Call Jo 3pm CST").issue != nil)
+        XCTAssertTrue(ny("Call Jo Bogus/Zone 3pm").issue != nil)
+        XCTAssertTrue(ny("Call Jo later UK time 3pm").issue != nil)
+        XCTAssertTrue(ny("Call Jo 2026-02-30 UK time 3pm").issue != nil)
+        XCTAssertTrue(ny("Call Jo 3pm 4pm").issue != nil)
+    }
+
+    func testRollover() {
+        let early = ny("Call Jo UK time 01:30")
+        XCTAssertEqual(early.day,old)
+        XCTAssertEqual(early.entry.time,"20:30")
+        let londonTomorrow = ny("Call Jo tomorrow UK time 14:00",at:"2026-12-20T02:00:00Z")
+        XCTAssertEqual(londonTomorrow.day,"2026-12-21")
+        let nextYear = ny("Send 2026-12-31 11pm PT")
+        XCTAssertEqual(nextYear.day,"2027-01-01")
+        XCTAssertEqual(nextYear.entry.time,"02:00")
+        let other = Capture("Call Jo UK time 3pm",on:"2027-02-01",today:now,
+                            localZone:TimeZone(identifier:"Asia/Shanghai")!)
+        XCTAssertEqual(other?.day,"2027-02-01")
+        XCTAssertEqual(other?.entry.time,"23:00")
+    }
+
+    func testDaylightSaving() {
+        // The US and UK change their clocks on different Sundays.
+        XCTAssertEqual(ny("Call 2027-03-18 UK time 15:00").entry.time,"11:00")
+        XCTAssertEqual(ny("Call 2027-07-01 UK time 15:00").entry.time,"10:00")
+        XCTAssertEqual(ny("Call 2027-07-01 UTC 15:00").entry.time,"11:00")
+        for text in ["Call 2027-03-28 UK time 01:30", "Call 2027-10-31 UK time 01:30",
+                     "Call 2027-03-14 02:30","Call 2027-11-07 01:30"] {
+            XCTAssertTrue(ny(text).issue != nil)
+            XCTAssertNil(ny(text).moment)
+        }
+        let first = ny("Call 2027-11-07 05:30 UTC")
+        let second = ny("Call 2027-11-07 06:30 UTC")
+        XCTAssertEqual(first.entry.time,"01:30")
+        XCTAssertEqual(second.entry.time,first.entry.time)
+        XCTAssertEqual(second.moment?.start.timeIntervalSince(first.moment!.start),3600)
+    }
+
+    func testSubtasks() throws {
+        let a = Entry("Paper",time:"10:00",note:"Page 3",subtasks:[Subtask("Draft",done:true),Subtask("校对")])
+        let db = Notebook(root)
+        var p = try db.load()
+        p.pages[old] = [a]
+        try db.save(p)
+        p.carry(before:now,to:now)
+        try db.save(p)
+        let saved = try Notebook(root).load()
+        let b = saved.pages[now]!.first!
+        XCTAssertEqual(b.markdown,"- [ ] @10:00 Paper\n  > Page 3\n  - [x] Draft\n  - [ ] 校对")
+        XCTAssertEqual(b.completedSteps,1)
+        XCTAssertEqual(saved.search("校对").first?.1.title,"Paper")
+        XCTAssertEqual(saved.search("draft").count,1)
+        p.move(a.id,to:Day.later)
+        p.move(a.id,to:now)
+        p.change(a.id) { $0.done = true }
+        XCTAssertTrue(p.report(ending:now).contains("  - [x] Draft"))
+        XCTAssertThrowsError(try Markdown.decode("  - [ ] Orphan",day:now))
+        XCTAssertThrowsError(try Markdown.decode("- [ ] A\n  - [ ] ",day:now))
+        XCTAssertThrowsError(try Markdown.decode("- [ ] A\n    - [x] Nested",day:now))
+        p.change(a.id) { $0.subtasks.append(Subtask("A\n- [ ] B")) }
+        XCTAssertThrowsError(try db.save(p))
+        XCTAssertEqual(try Notebook(root).load().pages[now]!.first!.markdown,b.markdown)
+    }
+
     func testRoundTrip() throws {
         let page = [Entry("Read",time:"08:30",note:"page 6\nrevision B"),
                     Entry("@09:18 literal"),Entry("Done",done:true),Entry("休息",parked:true)]
