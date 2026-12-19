@@ -51,6 +51,26 @@ struct Icon: View {
     }
 }
 
+// A small symbol with a larger, stable hit area for each row action.
+struct RowAction: View {
+    let symbol: String
+    let label: String
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        let tint = symbol == "trash" ? Color.red : Ink.orange
+        return Button(action:action) {
+            Image(systemName:symbol).font(.system(size:13,weight:.regular))
+                .foregroundColor(hovered ? tint : Color.secondary.opacity(0.8))
+                .frame(width:25,height:24)
+                .background(hovered ? tint.opacity(0.10) : .clear,in:RoundedRectangle(cornerRadius:6))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).onHover { hovered = $0 }
+            .accessibilityLabel(label).help(label)
+    }
+}
+
 struct TaskCheck: View {
     let done: Bool
     let title: String
@@ -170,10 +190,16 @@ struct Row: View {
                 }.buttonStyle(.plain).help("Add to Calendar · " + when.label)
                     .accessibilityLabel("Add subtask to Calendar · " + when.label)
             }
-            Menu { stepActions(step,timed:when != nil) } label: {
-                Image(systemName:"ellipsis").foregroundColor(.secondary).frame(width:22,height:24)
-            }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width:24,height:24)
-                .accessibilityLabel("Subtask actions for " + title)
+            HStack(spacing:4) {
+                RowAction(symbol:"trash",label:"Delete subtask · " + title) {
+                    model.changeStep(item.id,step.id,remove:true)
+                }
+                Menu { stepActions(step,timed:when != nil) } label: {
+                    Image(systemName:"ellipsis").foregroundColor(.secondary).frame(width:22,height:24)
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).tint(Color.secondary.opacity(0.8))
+                    .frame(width:24,height:24)
+                    .accessibilityLabel("Subtask actions for " + title)
+            }
         }.padding(.vertical,2).contextMenu { stepActions(step,timed:when != nil) }
     }
 
@@ -231,18 +257,17 @@ struct Row: View {
                         .padding(.horizontal,7).frame(height:22).background(Ink.faint,in:Capsule())
                 }.buttonStyle(.plain).help(expanded ? "Collapse subtasks" : "Show subtasks")
                     .accessibilityLabel("\(item.completedSteps) of \(item.subtasks.count) subtasks complete")
-            } else if hovered || selected {
-                Button { model.beginStep(item.id) } label: {
-                    Image(systemName:"plus").foregroundColor(.secondary).frame(width:20,height:24).contentShape(Rectangle())
-                }.buttonStyle(.plain).help("Add subtask · ⌘↩").accessibilityLabel("Add subtask")
             }
             if let clock = item.time {
                 Text(clock).font(.system(size:12).monospacedDigit()).foregroundColor(.secondary).frame(height:24)
             }
-            if hovered || selected {
+            HStack(spacing:4) {
+                RowAction(symbol:"plus",label:"Add subtask · ⌘↩") { model.beginStep(item.id) }
+                RowAction(symbol:"trash",label:"Delete task · " + item.title) { model.remove(item.id) }
                 Menu { actions } label: {
                     Image(systemName:"ellipsis").foregroundColor(.secondary).frame(width:22,height:24).contentShape(Rectangle())
-                }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width:24,height:24).help("Task actions")
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).tint(Color.secondary.opacity(0.8))
+                    .frame(width:24,height:24).help("Task actions")
             }
         }
         .padding(.horizontal,11).padding(.vertical,item.note.isEmpty || item.done ? 8 : 10)
@@ -529,6 +554,12 @@ struct Panel: View {
         HStack(spacing:13) {
             if !m.notice.isEmpty {
                 Text(m.notice).lineLimit(2)
+                if m.canUndoRemoval {
+                    Button { m.undo() } label: {
+                        Text("Undo  ⌘Z").foregroundColor(.primary).padding(.horizontal,8).frame(height:24)
+                            .background(Ink.faint,in:RoundedRectangle(cornerRadius:6)).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
             } else if m.mode == .list {
                 Button { m.mode = .report; m.focus = nil } label: {
                     Label("Last 7 days",systemImage:"clock.arrow.circlepath")

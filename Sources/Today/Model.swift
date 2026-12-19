@@ -42,6 +42,7 @@ final class Model: ObservableObject {
     @Published var editTime = ""
     @Published var focus: Field? = nil
     @Published var notice = ""
+    @Published private(set) var canUndoRemoval = false
     @Published var problem = ""
     @Published var hotkeyError = false
     @Published var shortcut: Shortcut
@@ -77,12 +78,16 @@ final class Model: ObservableObject {
     var visible: [Entry] { todayEntries + (showLater ? later : []) }
     var pending: [Entry] { plan.unfinished(before:today) }
 
-    func flash(_ text: String) {
+    func flash(_ text: String, undoRemoval: Bool = false) {
+        canUndoRemoval = undoRemoval
         notice = text
         fade?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.notice = "" }
+        let work = DispatchWorkItem { [weak self] in
+            self?.notice = ""
+            self?.canUndoRemoval = false
+        }
         fade = work
-        DispatchQueue.main.asyncAfter(deadline:.now()+2.5, execute:work)
+        DispatchQueue.main.asyncAfter(deadline:.now() + (undoRemoval ? 5 : 2.5), execute:work)
     }
 
     func todayChanged(_ key: String) {
@@ -127,6 +132,12 @@ final class Model: ObservableObject {
         guard let last = history.last, problem.isEmpty else { return }
         do {
             try book?.save(last)
+            // Show restored steps even if deleting the last one folded its parent.
+            for item in (last.pages[page] ?? []) + (last.pages[Day.later] ?? []) where !item.subtasks.isEmpty {
+                if let current = plan.entry(item.id), current.subtasks.count < item.subtasks.count {
+                    expanded.insert(item.id)
+                }
+            }
             plan = last
             reconcile()
             history.removeLast()
@@ -202,6 +213,8 @@ final class Model: ObservableObject {
     }
 
     private func reconcile() {
+        // A visible Undo must always refer to the latest removal.
+        if canUndoRemoval { notice = ""; canUndoRemoval = false }
         if let offer, !offer.matches(plan) { self.offer = nil }
         if let id = stepParent, plan.entry(id) == nil { cancelStep() }
         expanded = expanded.filter { plan.entry($0) != nil }
@@ -216,6 +229,12 @@ final class Model: ObservableObject {
 
     func beginStep(_ id: UUID, editing: Subtask? = nil) {
         guard plan.entry(id) != nil else { return }
+        if let stepParent, !stepText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+            if stepParent != id || editingStep != editing?.id { flash("Save or cancel the current subtask first.") }
+            focus = .subtask(stepParent)
+            scrollTarget = stepParent
+            return
+        }
         expanded.insert(id)
         selected = id
         stepParent = id
@@ -288,7 +307,7 @@ final class Model: ObservableObject {
         }), remove {
             if editingStep == id { cancelStep() }
             if plan.entry(parent)?.subtasks.isEmpty == true && stepParent != parent { expanded.remove(parent) }
-            flash("Subtask removed · ⌘Z to undo")
+            flash("Subtask deleted",undoRemoval:true)
         }
     }
 
@@ -397,7 +416,7 @@ final class Model: ObservableObject {
         guard let d = plan.day(of:id) else { return }
         if commit({ $0.pages[d]?.removeAll(where: { $0.id == id }) }) {
             selected = nil
-            flash("Removed · ⌘Z to undo")
+            flash("Task deleted",undoRemoval:true)
         }
     }
 
