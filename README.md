@@ -36,13 +36,17 @@ Select a task and press **⌘Return** or click **+** on its row. Type a subtask,
 
 Steps travel with their task. You decide when the whole task is done.
 
+A subtask like `Call Jo at 3 pm UK time` shows the local time as you type. Press **Return** to save and review the Calendar option. Already wrote it down? Expand the parent and click the time beside the step, or use **Add to Calendar…** in its menu. This also works on steps saved in older versions.
+
+A time without a date uses the parent’s day. Include a date for a step in **Later**, for example `Call Jo tomorrow at 3 pm UK time`. A subtask can land on a different local date without moving the parent.
+
 ## When the time matters
 
 Type `Call Jo tomorrow UK time 3pm`. On a Mac in New York, the preview might show **15:00 London → 10:00 New York**. Today accounts for the date, including the weeks when only one country has changed its clocks. A call just after midnight in London can land on the previous day's list in New York.
 
 After saving a timed task, choose **Not now** to keep it on your list, or choose a duration and **Add to Calendar**. You can also open the task menu later.
 
-Today asks for Calendar access only when you confirm. It requests write-only access on macOS 14 and newer. macOS 13 uses the older Calendar permission. Today never reads existing events. Only the title and time go to your default calendar, which may sync with your calendar account. Notes and subtasks stay local. This creates a separate event. Changes or undo in Today leave that event alone.
+Today asks for Calendar access only when you confirm. It requests write-only access on macOS 14 and newer. macOS 13 uses the older Calendar permission. Today never reads existing events. Only the selected task or subtask’s title and time go to your default calendar, which may sync with your calendar account. Notes and other checklist items stay local. This creates a separate event. Changes or undo in Today leave that event alone.
 
 ## Getting started
 
