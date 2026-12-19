@@ -1,4 +1,5 @@
 import Foundation
+import EventKit
 import ServiceManagement
 import TodayCore
 
@@ -90,6 +91,7 @@ struct CheckPreferences {
         checkTasks(defaults)
         checkCalendar(defaults)
         checkStepCalendar(defaults)
+        checkMeetings(defaults)
     }
 
     static func checkRemoval(_ defaults: UserDefaults) {
@@ -269,6 +271,86 @@ struct CheckPreferences {
         m.saveStep()
         precondition(m.offer?.moment.day == "2026-12-20" && m.plan.day(of:id) == Day.later)
         print("PASS  Subtask midnight rollover, DST gaps, literal titles and Later")
+    }
+
+    static func checkMeetings(_ defaults: UserDefaults) {
+        let calendar = FakeCalendar()
+        let m = Model(book:nil,now:"2026-12-19",defaults:defaults,calendar:calendar)
+        m.reference = { ISO8601DateFormatter().date(from:"2026-12-19T16:00:00Z")! }
+        m.localZone = { TimeZone(identifier:"America/New_York")! }
+        let zoom = "https://zoom.us/j/00000000000?pwd=sample%2Bcode%3D"
+        let meet = "https://meet.google.com/abc-defg-hij"
+        let teams = "https://teams.microsoft.com/meet/000000?p=sample"
+        var opened = [String]()
+        m.openMeeting = { opened.append($0.absoluteString); return true }
+        m.input = "Proof 2pm " + zoom
+        m.add()
+        let parent = m.todayEntries[0]
+        precondition(m.offer?.title == "Proof" && m.offer?.eventURL == nil && m.offer?.includeLink == false)
+        precondition(opened.isEmpty && calendar.requests == 0)
+        m.join(parent.meeting.links[0])
+        precondition(opened == [zoom] && calendar.requests == 0)
+        m.offer?.includeLink = true
+        m.skipCalendar()
+        m.offerCalendar(parent)
+        precondition(m.offer?.includeLink == false)
+        m.confirmCalendar()
+        calendar.reply?(.success(()))
+        precondition(calendar.saved.count == 1 && calendar.saved[0].eventURL == nil && calendar.saved[0].title == "Proof")
+        print("PASS  Only Join opens a meeting, Calendar leaves the link out by default")
+
+        m.beginStep(parent.id)
+        m.stepText = "Call Jo tomorrow at 3 pm UK time " + meet
+        m.saveStep()
+        let child = m.todayEntries[0].subtasks[0]
+        precondition(m.offer?.title == "Call Jo" && m.offer?.moment.time == "10:00")
+        precondition(m.offer?.links.count == 1 && m.offer?.eventURL == nil && child.title.contains(meet))
+        m.join(m.offer!.links[0])
+        m.offer?.includeLink = true
+        m.confirmCalendar()
+        calendar.reply?(.success(()))
+        precondition(calendar.saved.count == 2 && calendar.saved[1].eventURL?.absoluteString == meet)
+        precondition(opened == [zoom,meet])
+        m.beginStep(parent.id)
+        m.stepText = "Prepare agenda 9am"
+        m.saveStep()
+        precondition(m.offer?.links.isEmpty == true && m.offer?.eventURL == nil && m.offer?.includeLink == false)
+        m.skipCalendar()
+        print("PASS  Subtask invitations retain the local time and never inherit a parent link or consent")
+
+        m.input = "Team sync 4pm " + teams
+        m.add()
+        let sync = m.todayEntries[1]
+        m.edit(sync)
+        m.draft.note = "Private note " + zoom
+        m.saveEdit()
+        precondition(m.offer?.title == "Team sync" && m.offer?.links.count == 2 && m.offer?.eventURL == nil)
+        m.offer?.includeLink = true
+        precondition(m.offer?.eventURL?.absoluteString == teams)
+        m.offer?.linkIndex = 1
+        m.confirmCalendar()
+        calendar.reply?(.success(()))
+        precondition(calendar.saved.count == 3 && calendar.saved.last?.eventURL?.absoluteString == zoom)
+        m.input = "Review 5pm " + meet
+        m.add()
+        precondition(m.offer?.includeLink == false)
+        m.offer?.includeLink = true
+        m.confirmCalendar()
+        m.plan.change(m.todayEntries.last!.id) { $0.title = "Review " + teams }
+        calendar.reply?(.success(()))
+        precondition(calendar.saved.count == 3 && opened == [zoom,meet])
+        print("PASS  Link selection, task note privacy and consent invalidation after URL edits")
+
+        // Exercise the production EventKit mapping without calling authorize or save.
+        let store = EKEventStore()
+        for (i, expected) in [nil,meet,zoom].enumerated() {
+            let offer = calendar.saved[i]
+            let event = SystemCalendar.makeEvent(offer,in:store)
+            precondition(event.url?.absoluteString == expected && event.notes == nil)
+            precondition(event.title == offer.title && !event.title.contains("https://"))
+            precondition(event.startDate == offer.moment.start && event.endDate == offer.end)
+        }
+        print("PASS  Unsaved EventKit drafts carry only the confirmed URL, title and time")
     }
 
     static func checkCalendar(_ defaults: UserDefaults) {

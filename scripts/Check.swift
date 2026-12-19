@@ -27,6 +27,8 @@ struct Check {
             ("Review and carry", t.testReviewAcrossGapsAndDismissal), ("Weekly window", t.testWeeklyWindow),
             ("Persistence", t.testPersistenceAndMove), ("External edits", t.testExternalEdit),
             ("Interrupted moves", t.testInterruptedMove),
+            ("Meeting providers and URL boundaries", t.testInvitations),
+            ("Meeting times, dates, Markdown and weekly reports", t.testMeetingCapture),
             ("Time zones and literal input", t.testZones), ("Local day boundaries", t.testRollover),
             ("DST offsets, gaps and folds", t.testDaylightSaving), ("Nested Markdown and persistence", t.testSubtasks)
         ]
