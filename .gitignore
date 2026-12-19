@@ -1,0 +1,8 @@
+.build/
+.swiftpm/
+.DS_Store
+dist/
+*.xcuserstate
+*.dmg
+*.zip
+DerivedData/

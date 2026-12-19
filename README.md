@@ -1,2 +1,94 @@
-# today-mac
-A small macOS day planner. One shortcut, optional times, and plain Markdown on your Mac.
+<p align="center">
+  <img src="docs/icon.png" width="84" alt="">
+</p>
+<h1 align="center">Today</h1>
+<p align="center">A small Mac app for the things you want to do today.</p>
+<p align="center"><a href="https://github.com/anthonyche/today-mac/releases/latest">Download for Mac</a> · <a href="#build-on-your-mac">Build from source</a> · <a href="README.zh-CN.md">简体中文</a></p>
+
+<p align="center">
+  <img src="docs/demo.gif" alt="Adding an untimed task, moving it up, checking it off, then carrying field notes and a next step into tomorrow." width="640">
+</p>
+
+Press **⌥ Space**, type a line, and hit **Return**. Drag the most useful thing to the top. **Esc** brings you back to work.
+
+A meeting might start at 2:30. Finishing a draft might take all afternoon. Both fit on the same list.
+
+## Where was I?
+
+Before closing a task for the day, press **⌘R** and leave yourself a line.
+
+> **Finish the field notes**<br>
+> ↳ Start with the photos from the north trail.
+
+Move the task to tomorrow. The note comes with it.
+
+When you come back, you can bring unfinished work forward, put it in **Later**, or leave it on its original day. There's a switch for automatic carryover in Preferences. **Last 7 days** collects checked items from the seven daily lists ending on the selected day. Copy the Markdown or save it as a file.
+
+## Getting started
+
+Download the [latest release](https://github.com/anthonyche/today-mac/releases/latest), unzip it, and drag **Today.app** to Applications. Open it once. Look for the sunrise in your menu bar. The app runs on macOS 13 or later, on Apple silicon and Intel.
+
+The download is ad-hoc signed and hasn't been notarized by Apple. macOS may block it. You can [build locally](#build-on-your-mac) with Apple's Command Line Tools.
+
+## A few examples
+
+| Type | What happens |
+| --- | --- |
+| `Walk to the library` | Adds a task to the day you're looking at. |
+| `Call Jo tomorrow 3pm` | Puts it on tomorrow's list with a 15:00 label. |
+| `Send the proof next Friday` | Uses the next occurrence of Friday. |
+| `读完第三章 明天 10:00` | Adds it to tomorrow at 10:00. |
+| `Try a new route later` | Files it in Later, without a date. |
+| `\Call Jo tomorrow` | Keeps the words exactly as typed after the backslash. |
+
+Leave a space before a trailing date or time. You can use `YYYY-MM-DD`, `today`, `tomorrow`, `next Friday` (or another weekday), `今天`, `明天`, `后天`, `later` or `以后`. A time is a label. It won't ring or reserve a calendar slot.
+
+## Keyboard
+
+| Shortcut | Action |
+| --- | --- |
+| **⌥ Space** | Show or hide Today from any app. Change this in Preferences if another app uses it. |
+| **⌘N** · **Return** | Start a task · add it |
+| **↑ ↓** · **Space** | Select a row · check or reopen |
+| **⌘↑ ↓** | Reorder the selection |
+| **⌘R** · **⌘E** · **⌘Return** | Leave a note · edit · save |
+| **⌘→** · **⌘←** · **⌘L** | Next day · today · Later |
+| **← →** | Browse days when a row is selected |
+| **⌘⌫** · **⌘Z** | Delete · undo a list change |
+| **⌘F** · **⌘,** | Search titles, notes and dates · preferences |
+| **Esc** | Back or hide |
+
+Double-click a row to edit. The row menu has the same actions. Drag between rows or onto the day or Later heading.
+
+## Your files
+
+Today works offline. Tasks live in `~/Library/Application Support/Today/` as plain UTF-8 Markdown. Right-click the sunrise and choose **Open Markdown folder**. Each day has a file like `2026-05-11.md`. Undated tasks go in `Later.md`.
+
+```
+# 2026-05-11
+
+- [ ] Finish the field notes
+  > Start with the photos from the north trail.
+- [x] Book train tickets
+- [ ] @14:30 Review the print proof
+```
+
+Use `- [-]` for a dismissed task. Notes start with two spaces and `> `. These are task files, so keep other notes in separate documents. If you edit them elsewhere, reopen the panel or choose **Reload**. Today checks for conflicting edits before saving. A temporary journal helps finish interrupted moves.
+
+The app has no network client, accounts or analytics. Preferences stay in macOS defaults. Anyone with read access to the files can read the tasks. To back up your lists, copy the folder.
+
+## Build on your Mac
+
+With Apple's Command Line Tools and Swift 5.9 or newer installed, run this from the repository root.
+
+```sh
+make install
+```
+
+This builds a universal app and opens it from your user Applications folder. If there's already a copy there, quit the app and replace it manually with the one in `dist/`.
+
+- `make app` builds the app and a ZIP in `dist/`.
+- `make test` runs the storage and planning checks without Xcode.
+- `make demo` renders the GIF with a sample notebook using the same SwiftUI panel. Run it in a Mac desktop session.
+
+[MIT license](LICENSE)
