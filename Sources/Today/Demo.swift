@@ -5,6 +5,13 @@ import TodayCore
 import ImageIO
 import UniformTypeIdentifiers
 
+// Render the success path without asking for macOS access or writing events.
+private final class DemoCalendar: CalendarWriter {
+    var added: CalendarOffer?
+    func authorize(_ completion: @escaping (Result<Void,Error>) -> Void) { completion(.success(())) }
+    func save(_ offer: CalendarOffer) throws { added = offer }
+}
+
 // Exercise the real panel and model with a dated, in-memory notebook.
 // No capture of the user's desktop, preferences or files.
 @MainActor
@@ -12,7 +19,8 @@ enum Demo {
     static func render(into folder: URL) throws {
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
         NSApp.appearance = NSAppearance(named:.aqua)
-        let m = Model(book:nil,now:"2026-05-11")
+        let calendar = DemoCalendar()
+        let m = Model(book:nil,now:"2026-05-11",calendar:calendar)
         m.shortcut = .optionSpace
         m.localZone = { TimeZone(identifier:"America/New_York")! }
         m.reference = { ISO8601DateFormatter().date(from:"2026-05-11T12:00:00Z")! }
@@ -76,55 +84,58 @@ enum Demo {
             label.draw(at:NSPoint(x:start+extra,y:34))
             NSGraphicsContext.restoreGraphicsState()
             frames.append((bitmap.cgImage!,seconds))
-            if [1,10,13,14,15,16,17,18,19].contains(frames.count) {
+            if [1,4,5,6,9,10,11,14,15,16].contains(frames.count) {
                 try? bitmap.representation(using:.png,properties:[:])?.write(to:folder.appendingPathComponent("preview-\(frames.count).png"))
             }
         }
 
-        snap("Your day in one shortcut.",1.8,"⌥ Space")
-        for part in ["Sen","Send the","Send the draft"] {
-            m.input = part
-            snap("A title is enough.",part.hasSuffix("draft") ? 0.85 : 0.18)
-        }
-        m.add(); m.focus = nil
-        snap("A title is enough.",1.1,"Return")
-        m.select(ticket.id)
-        snap("Move a task up.",0.65,"⌘ ↑")
-        m.commit { $0.reorder(ticket.id,by:-1) }
-        snap("Move a task up.",0.85,"⌘ ↑")
-        m.toggle(ticket.id)
-        snap("One down.",1.05,"Space")
-        m.edit(article,field:.note)
-        m.draft.note = "Start with the photos from the north trail."
-        snap("Leave yourself a next step.",1.65,"⌘ R")
-        m.saveEdit()
-        snap("The note stays with the task.",1.65,"⌘ Return")
-        m.move(article.id,to:Day.offset(m.today,1))
-        snap("Move it to tomorrow.",1.2,"⌘ →")
-        m.go(Day.offset(m.today,1)); m.notice = ""
-        snap("Pick up where you left off.",1.8,"→")
-        m.go(m.today)
-        m.mode = .report
-        snap("Finished tasks make a weekly log.",1.7)
-        m.go(Day.offset(m.today,1))
+        snap("Your day in one shortcut.",1.35,"⌥ Space")
+        m.input = "Send the draft"
+        snap("A title is enough.",1.05)
+        m.add()
         m.beginStep(article.id)
         m.stepText = "Choose three photos"
+        snap("Break a task into steps.",1.25,"⌘ Return")
         m.saveStep()
         m.stepText = "Check the trail names"
-        snap("Break it into a couple of steps.",1.5,"⌘ Return")
         m.saveStep()
         m.cancelStep()
-        m.changeStep(article.id,m.plan.entry(article.id)!.subtasks[0].id)
-        snap("Check off one step at a time.",1.6)
-        m.showSteps(article.id)
         m.selected = nil
-        snap("Fold the details away.",1.3)
+        snap("Press Return for the next one.",1.15)
+        m.changeStep(article.id,m.plan.entry(article.id)!.subtasks[0].id)
+        snap("Check off one step at a time.",1.35)
+        m.showSteps(article.id)
+        snap("Fold the details away.",1.25)
+        for (x,y) in [(160,168),(186,211),(207,257),(230,301)] {
+            host.rootView = Panel(m:m,sampleDrag:RowDrag(id:groceries.id,point:CGPoint(x:x,y:y)))
+            snap("Drag a task into Later.",y == 301 ? 1.0 : 0.18)
+        }
+        host.rootView = Panel(m:m)
+        precondition(m.drop(groceries.id,before:nil,on:Day.later))
+        snap("It can wait.",1.45)
+        m.showLater = false
+        m.notice = ""
+        m.input = "Call Jo"
+        snap("Some calls have a time.",0.7)
+        m.input = "Call Jo UK time"
+        snap("London time…",0.75)
         m.input = "Call Jo UK time 3pm"
-        snap("See London time in New York.",2)
+        snap("See the time on your Mac before you save.",2.15)
         m.add()
-        snap("Add it to Calendar if you like.",2.3)
-        m.skipCalendar()
-        snap("Or just keep it on your list.",1.6,"Esc")
+        snap("Choose a duration, or keep it on the list.",2.05)
+        m.confirmCalendar()
+        precondition(calendar.added?.title == "Call Jo" && calendar.added?.moment.time == "10:00")
+        snap("Only the title and time go to Calendar.",1.8)
+        m.notice = ""
+        m.edit(article,field:.note)
+        m.draft.note = "Start with the photos from the north trail."
+        snap("Leave yourself a note.",1.25,"⌘ R")
+        m.saveEdit()
+        m.move(article.id,to:Day.offset(m.today,1))
+        m.go(Day.offset(m.today,1))
+        m.notice = ""
+        m.showSteps(article.id)
+        snap("Tomorrow, pick up where you left off.",2)
         guard let dest = CGImageDestinationCreateWithURL(target as CFURL,UTType.gif.identifier as CFString,frames.count,nil) else { fatalError() }
         CGImageDestinationSetProperties(dest,[kCGImagePropertyGIFDictionary:[kCGImagePropertyGIFLoopCount:0]] as CFDictionary)
         for frame in frames {

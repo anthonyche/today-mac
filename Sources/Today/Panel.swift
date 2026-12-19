@@ -70,13 +70,38 @@ struct TaskCheck: View {
     }
 }
 
+// A drag stays inside this panel. Track row positions in the scroll viewport
+// so the empty space below Later works even when its disclosure is closed.
+enum ListRegion: Hashable { case later, row(UUID) }
+
+struct ListFrames: PreferenceKey {
+    static var defaultValue: [ListRegion:CGRect] = [:]
+    static func reduce(value: inout [ListRegion:CGRect], nextValue: () -> [ListRegion:CGRect]) {
+        value.merge(nextValue(),uniquingKeysWith:{ _, new in new })
+    }
+}
+
+extension View {
+    func listRegion(_ region: ListRegion) -> some View {
+        background(GeometryReader { geo in
+            Color.clear.preference(key:ListFrames.self,value:[region:geo.frame(in:.named("list"))])
+        })
+    }
+}
+
+struct RowDrag {
+    let id: UUID
+    let point: CGPoint
+}
+
 struct Row: View {
     @ObservedObject var model: Model
     let item: Entry
     let day: String
     var active: FocusState<Field?>.Binding
     @State private var hovered = false
-    @State private var target = false
+    var target = false
+    var lifted = false
     private var selected: Bool { model.selected == item.id && model.focus == nil }
     @ViewBuilder var actions: some View {
         Button("Edit task       ⌘E") { model.edit(item) }
@@ -101,7 +126,7 @@ struct Row: View {
 
     var body: some View {
         VStack(alignment:.leading,spacing:0) {
-            parent
+            parent.listRegion(.row(item.id)).opacity(lifted ? 0.36 : 1)
             if expanded {
                 VStack(alignment:.leading,spacing:2) {
                     ForEach(item.subtasks) { step in
@@ -204,11 +229,6 @@ struct Row: View {
         .onTapGesture(count:2) { model.edit(item) }
         .onTapGesture { model.select(item.id) }
         .contextMenu { actions }
-        .draggable(item.id.uuidString)
-        .dropDestination(for:String.self) { strings,_ in
-            guard let value = strings.first, let id = UUID(uuidString:value) else { return false }
-            return model.drop(id,before:item.id,on:day)
-        } isTargeted: { target = $0 }
         .help(item.title + (item.note.isEmpty ? "" : "\n" + item.note))
     }
 }
@@ -217,8 +237,17 @@ struct Panel: View {
     @ObservedObject var m: Model
     @FocusState private var active: Field?
     @Environment(\.colorScheme) var theme
-    @State private var laterTarget = false
-    @State private var mainTarget = false
+    @State private var frames: [ListRegion:CGRect] = [:]
+    @GestureState private var dragging: RowDrag?
+    #if DEBUG
+    var sampleDrag: RowDrag? = nil
+    #endif
+    var drag: RowDrag? {
+        #if DEBUG
+        if let sampleDrag { return sampleDrag }
+        #endif
+        return dragging
+    }
     static let width: CGFloat = 528
     static let height: CGFloat = 564
 
@@ -276,58 +305,131 @@ struct Panel: View {
             compose
             if let offer = m.offer { calendarCard(offer) }
             ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment:.leading,spacing:0) {
-                        if m.page == m.today && !m.pending.isEmpty { triage }
-                        HStack {
-                            Text(Day.label(m.page,year: m.page.prefix(4) != m.today.prefix(4))).font(.system(size:13,weight:.semibold))
-                            Spacer()
-                            if !m.todayEntries.isEmpty {
-                                let n = m.todayEntries.filter(\.done).count
-                                Text("\(n) of \(m.todayEntries.count)").monospacedDigit()
-                                ProgressView(value: Double(n), total:Double(m.todayEntries.count))
-                                    .progressViewStyle(.linear).tint(Ink.green).frame(width:58)
-                            }
-                        }.foregroundColor(.secondary).font(.system(size:12))
-                            .padding(.horizontal,11).padding(.vertical,12)
-                            .background(mainTarget ? Ink.faint : .clear)
-                            .dropDestination(for:String.self) { ids,_ in drop(ids,m.page) } isTargeted: { mainTarget = $0 }
-                        if m.todayEntries.isEmpty {
-                            VStack(spacing:7) {
-                                Text("A little room to think.").font(.system(size:18,design:.serif))
-                                Text("Add a task above, or pull one up from Later.").foregroundColor(.secondary)
-                            }.frame(maxWidth:.infinity).padding(.vertical,35)
-                        }
-                        ForEach(m.todayEntries) { item in Row(model:m,item:item,day:m.page,active:$active).id(item.id) }
-                        Divider().opacity(0.65).padding(.horizontal,10).padding(.top,14)
-                        Button { m.showLater.toggle() } label: {
-                            HStack(spacing:8) {
-                                Image(systemName:m.showLater ? "chevron.down" : "chevron.right").font(.system(size:10,weight:.bold)).frame(width:11)
-                                Text("Later").fontWeight(.semibold)
-                                Text("\(m.later.filter(\.open).count)").font(.system(size:12)).monospacedDigit()
+                GeometryReader { viewport in
+                    let size = viewport.size
+                    let zone = drag.flatMap { destination($0.point,size) }
+                    let overLater = zone?.day == Day.later
+                    ScrollView {
+                        VStack(alignment:.leading,spacing:0) {
+                            if m.page == m.today && !m.pending.isEmpty { triage }
+                            HStack {
+                                Text(Day.label(m.page,year: m.page.prefix(4) != m.today.prefix(4))).font(.system(size:13,weight:.semibold))
                                 Spacer()
-                                if m.showLater { Text("No date").font(.caption) }
-                            }.padding(.horizontal,11).padding(.vertical,13).foregroundColor(.secondary)
-                                .contentShape(Rectangle()).background(laterTarget ? Ink.faint : .clear)
-                        }.buttonStyle(.plain)
-                            .dropDestination(for:String.self) { ids,_ in drop(ids,Day.later) } isTargeted: { laterTarget = $0 }
-                        if m.showLater {
-                            if m.later.isEmpty {
-                                Text("Add “later” to the end of a task, or drag one here.").foregroundColor(.secondary).padding(.horizontal,11)
+                                if !m.todayEntries.isEmpty {
+                                    let n = m.todayEntries.filter(\.done).count
+                                    Text("\(n) of \(m.todayEntries.count)").monospacedDigit()
+                                    ProgressView(value: Double(n), total:Double(m.todayEntries.count))
+                                        .progressViewStyle(.linear).tint(Ink.green).frame(width:58)
+                                }
+                            }.foregroundColor(.secondary).font(.system(size:12))
+                                .padding(.horizontal,11).padding(.vertical,12)
+                                .background(zone?.day == m.page && zone?.before == nil ? Ink.orange.opacity(0.1) : .clear)
+                            if m.todayEntries.isEmpty {
+                                VStack(spacing:7) {
+                                    Text("A little room to think.").font(.system(size:18,design:.serif))
+                                    Text("Add a task above, or pull one up from Later.").foregroundColor(.secondary)
+                                }.frame(maxWidth:.infinity).padding(.vertical,35)
                             }
-                            ForEach(m.later) { item in Row(model:m,item:item,day:Day.later,active:$active).id(item.id) }
+                            ForEach(m.todayEntries) { item in row(item,m.page,zone?.before) }
+                            VStack(alignment:.leading,spacing:0) {
+                                Divider().opacity(0.65).padding(.horizontal,10).padding(.top,14)
+                                Button { m.showLater.toggle() } label: {
+                                    HStack(spacing:8) {
+                                        Image(systemName:m.showLater ? "chevron.down" : "chevron.right").font(.system(size:10,weight:.bold)).frame(width:11)
+                                        Text("Later").fontWeight(.semibold)
+                                        Text("\(m.later.filter(\.open).count)").font(.system(size:12)).monospacedDigit()
+                                        Spacer()
+                                        if overLater { Text("Drop in Later").font(.caption).foregroundColor(Ink.orange) }
+                                        else if m.showLater { Text("No date").font(.caption) }
+                                    }.padding(.horizontal,11).padding(.vertical,13).foregroundColor(.secondary)
+                                        .contentShape(Rectangle())
+                                }.buttonStyle(.plain)
+                                if m.showLater {
+                                    if m.later.isEmpty {
+                                        Text("Add “later” to the end of a task, or drag one here.").foregroundColor(.secondary).padding(.horizontal,11)
+                                    }
+                                    ForEach(m.later) { item in row(item,Day.later,zone?.before) }
+                                }
+                            }
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                            .padding(.bottom,20)
+                            .background(overLater ? Ink.orange.opacity(0.09) : .clear,in:RoundedRectangle(cornerRadius:10))
+                            .listRegion(.later)
+                        }.padding(.horizontal,17)
+                    }
+                    .coordinateSpace(name:"list")
+                    .onPreferenceChange(ListFrames.self) { frames = $0 }
+                    .simultaneousGesture(rowDrag(size))
+                    .overlay(alignment:.bottom) {
+                        if let drag, let item = m.plan.entry(drag.id) {
+                            ZStack(alignment:.bottom) {
+                                if pinnedLater(size) {
+                                    Text("Drop in Later").font(.system(size:13,weight:.medium))
+                                        .frame(maxWidth:.infinity).frame(height:44)
+                                        .background(overLater ? Ink.orange.opacity(0.18) : Ink.faint)
+                                        .background(paper).clipShape(RoundedRectangle(cornerRadius:10))
+                                        .padding(.horizontal,17)
+                                }
+                                HStack(spacing:8) {
+                                    Image(systemName:"line.3.horizontal").foregroundColor(Ink.orange)
+                                    Text(item.title).lineLimit(1)
+                                }.font(.system(size:14,weight:.medium)).padding(.horizontal,13).frame(height:35)
+                                    .background(paper,in:RoundedRectangle(cornerRadius:10))
+                                    .overlay(RoundedRectangle(cornerRadius:10).stroke(Ink.orange.opacity(0.5)))
+                                    .shadow(color:.black.opacity(0.12),radius:6,y:3)
+                                    .frame(maxWidth:245)
+                                    .position(x:min(size.width-126,max(126,drag.point.x)),
+                                              y:min(size.height-20,max(20,drag.point.y-24)))
+                            }.allowsHitTesting(false)
                         }
-                    }.padding(.horizontal,17).padding(.bottom,20)
-                }.onChange(of:m.scrollTarget) { id in
-                    if let id { proxy.scrollTo(id); DispatchQueue.main.async { m.scrollTarget = nil } }
+                    }
+                    .onChange(of:m.scrollTarget) { id in
+                        if let id { proxy.scrollTo(id); DispatchQueue.main.async { m.scrollTarget = nil } }
+                    }
                 }
             }.padding(.top,6)
         }
     }
 
-    func drop(_ ids:[String],_ day:String) -> Bool {
-        guard let str = ids.first, let id = UUID(uuidString:str) else { return false }
-        return m.drop(id,before:nil,on:day)
+    func row(_ item: Entry, _ day: String, _ before: UUID?) -> some View {
+        Row(model:m,item:item,day:day,active:$active,target:before == item.id && drag?.id != item.id,
+            lifted:drag?.id == item.id).id(item.id)
+    }
+
+    func rowAt(_ point: CGPoint) -> UUID? {
+        for (region, rect) in frames where rect.contains(point) {
+            if case let .row(id) = region { return id }
+        }
+        return nil
+    }
+
+    func pinnedLater(_ size: CGSize) -> Bool {
+        guard let frame = frames[.later] else { return false }
+        return frame.minY + 48 > size.height
+    }
+
+    func destination(_ point: CGPoint, _ size: CGSize) -> (day:String,before:UUID?)? {
+        guard CGRect(origin:.zero,size:size).contains(point), let later = frames[.later] else { return nil }
+        if pinnedLater(size) && point.y >= size.height - 44 { return (Day.later,nil) }
+        let day = point.y >= later.minY ? Day.later : m.page
+        if let target = rowAt(point), m.plan.day(of:target) == day,
+           let rect = frames[.row(target)], point.y > rect.midY,
+           let rows = m.plan.pages[day], let i = rows.firstIndex(where:{ $0.id == target }) {
+            return (day,rows.dropFirst(i+1).first?.id)
+        }
+        return (day,rowAt(point))
+    }
+
+    func rowDrag(_ size: CGSize) -> some Gesture {
+        DragGesture(minimumDistance:5,coordinateSpace:.named("list"))
+            .updating($dragging) { value, state, _ in
+                guard let id = state?.id ?? rowAt(value.startLocation) else { return }
+                state = RowDrag(id:id,point:value.location)
+            }
+            .onEnded { value in
+                guard let id = rowAt(value.startLocation), let zone = destination(value.location,size) else { return }
+                _ = m.drop(id,before:zone.before,on:zone.day)
+            }
     }
 
     var compose: some View {

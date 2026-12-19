@@ -332,7 +332,8 @@ final class Model: ObservableObject {
         }
     }
 
-    func move(_ id: UUID, to day: String, at index: Int? = nil) {
+    @discardableResult
+    func move(_ id: UUID, to day: String, at index: Int? = nil) -> Bool {
         let origin = plan.day(of:id)
         if commit({ $0.move(id,to:day,at:index) }) {
             focus = nil
@@ -340,14 +341,20 @@ final class Model: ObservableObject {
                 selected = nil
                 flash("Moved to " + (day == today ? "today" : day == Day.later ? "Later" : Day.label(day)))
             } else { selected = id }
+            return true
         }
+        return false
     }
 
     func drop(_ id: UUID, before target: UUID?, on day: String) -> Bool {
-        guard plan.entry(id) != nil else { return false }
-        let items = plan.pages[day,default:[]]
-        let index = items.firstIndex { $0.id == target }
-        move(id,to:day,at:index)
+        guard let origin = plan.day(of:id), target != id, day == Day.later || day == page,
+              target == nil || target.flatMap({ plan.day(of:$0) }) == day else { return false }
+        // Compute the insertion point after removing the source row.
+        let remaining = plan.pages[day,default:[]].filter { $0.id != id }
+        let index = remaining.firstIndex { $0.id == target }
+        guard move(id,to:day,at:index) else { return false }
+        if day == Day.later { showLater = true }
+        if origin != day { scrollTarget = id }
         return true
     }
 
