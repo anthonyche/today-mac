@@ -12,7 +12,7 @@ I wanted a place to plan my day without scheduling every hour of it.
 > ☐ Finish the draft
 
 <p align="center">
-  <img src="docs/demo.gif" alt="Adding and folding subtasks, dragging a task to Later, converting London time to New York and confirming an optional Calendar event." width="640">
+  <img src="docs/demo.gif" alt="Adding and folding subtasks, dragging a task to Later, converting London time to New York, and choosing whether to include a Zoom link in Calendar." width="640">
 </p>
 
 *The demo uses a sample list and a simulated calendar.*
@@ -42,13 +42,25 @@ A subtask like `Call Jo at 3 pm UK time` shows the local time as you type. Press
 
 A time without a date uses the parent’s day. Include a date for a step in **Later**, for example `Call Jo tomorrow at 3 pm UK time`. A subtask can land on a different local date without moving the parent.
 
+## Join from the list
+
+Paste a Zoom, Microsoft Teams or Google Meet invitation link right into a task or subtask.
+
+`Call Jo 3pm UK time https://zoom.us/j/000000000`
+
+Save it and the long URL becomes **Join ↗**. Click it to open the meeting on your Mac. You can skip the time entirely. A link in a task note works too. Each subtask keeps its own link.
+
+For a timed call, check **Include Zoom link** to put the full link in the Calendar event’s URL field. The box starts unchecked for each event. If there are several links, choose one in the order you pasted them.
+
+Today recognizes common direct HTTPS meeting links locally. It keeps the complete URL, including any embedded passcode, in your Markdown. Recognized meeting links are left out of **Last 7 days**. Other URLs remain part of the text.
+
 ## When the time matters
 
 Type `Call Jo tomorrow UK time 3pm`. On a Mac in New York, the preview might show **15:00 London → 10:00 New York**. Today accounts for the date, including the weeks when only one country has changed its clocks. A call just after midnight in London can land on the previous day's list in New York.
 
 After saving a timed task, choose **Not now** to keep it on your list, or choose a duration and **Add to Calendar**. You can also open the task menu later.
 
-Today asks for Calendar access only when you confirm. It requests write-only access on macOS 14 and newer. macOS 13 uses the older Calendar permission. Today never reads existing events. Only the selected task or subtask’s title and time go to your default calendar, which may sync with your calendar account. Notes and other checklist items stay local. This creates a separate event. Changes or undo in Today leave that event alone.
+Today asks for Calendar access only when you confirm. It requests write-only access on macOS 14 and newer. macOS 13 uses the older Calendar permission. Today never reads existing events. Your default calendar receives the title, time and any meeting link you explicitly include. It may sync with your calendar account. Note text and other checklist items stay local. This creates a separate event. Changes or undo in Today leave that event alone.
 
 ## Getting started
 
@@ -123,7 +135,7 @@ make install
 This builds a universal app and opens it from your user Applications folder. If there's already a copy there, quit the app and replace it manually with the one in `dist/`.
 
 - `make app` builds the app and a ZIP in `dist/`.
-- `make test` checks the notebook, time zones, subtasks and Calendar consent with an in-memory calendar.
+- `make test` checks the notebook, time zones, subtasks, meeting links and Calendar consent with an in-memory calendar.
 - `make demo` renders the GIF with a sample notebook using the same SwiftUI panel. Run it in a Mac desktop session.
 
 [MIT license](LICENSE)
