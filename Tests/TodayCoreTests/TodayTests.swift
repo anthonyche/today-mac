@@ -15,6 +15,100 @@ final class TodayTests: TestCase {
 
     func capture(_ s:String) -> Capture? { Capture(s,on:now,today:now) }
 
+    func testDeadlineCapture() throws {
+        let d = try Deadline(day:"2027-01-10")
+        for title in ["Paper due Jan 10","Paper due January 10, 2027","Paper due 2027-01-10",
+                      "Paper 1月10日截止","Paper 截止 2027年1月10日","Paper截止日期：1月10日"] {
+            let v = capture(title)!
+            XCTAssertNil(v.issue)
+            XCTAssertEqual(v.entry.title,"Paper")
+            XCTAssertEqual(v.entry.deadline,d)
+            XCTAssertNil(v.moment)
+            XCTAssertEqual(v.day,now)
+        }
+        let v = capture("Paper tomorrow due Jan 10")!
+        XCTAssertEqual(v.day,"2026-12-20")
+        XCTAssertEqual(v.entry.deadline,d)
+        XCTAssertEqual(capture("Read due next Friday")?.entry.deadline?.day,"2026-12-25")
+        XCTAssertEqual(capture("Check due Feb 29")?.entry.deadline?.day,"2028-02-29")
+        XCTAssertEqual(capture("Read due today at 3 pm")?.entry.deadline?.time,"15:00")
+        XCTAssertEqual(capture("提交论文 1月10日23:59 AoE截止")?.entry.deadline,
+                       try Deadline(day:d.day,time:"23:59",aoe:true))
+        XCTAssertNil(capture("Do due diligence")?.entry.deadline)
+        XCTAssertEqual(capture(#"\Read due tomorrow"#)?.entry.title,"Read due tomorrow")
+        for title in ["Paper due Feb 30", "Paper due Jan 10 25:05 AoE", "Paper due today due tomorrow",
+                      "Paper due 2027-02-29", "due Jan 10", "Paper due Jan 10 3pm UK time"] {
+            XCTAssertTrue(capture(title)!.issue != nil)
+        }
+    }
+
+    func testAnywhereOnEarth() throws {
+        let ny = TimeZone(identifier:"America/New_York")!
+        let sh = TimeZone(identifier:"Asia/Shanghai")!
+        let utc = ISO8601DateFormatter()
+        let date = utc.date(from:"2026-12-19T17:00:00Z")!
+        let v = Capture("Submit paper due Jan 10 23:59 AoE",on:now,today:now,localZone:ny,reference:date)!
+        let d = v.entry.deadline!
+        XCTAssertNil(v.moment)
+        let local = try d.status(at:date,in:ny)
+        XCTAssertEqual(local.localDay,"2027-01-11")
+        XCTAssertEqual(local.localTime,"06:59")
+        XCTAssertEqual(local.days,23)
+        XCTAssertEqual(local.tone,.quiet)
+        XCTAssertEqual(local.cutoff,utc.date(from:"2027-01-11T11:59:00Z")!)
+        XCTAssertEqual(try d.status(at:local.cutoff.addingTimeInterval(-1),in:ny).tone,.near)
+        XCTAssertEqual(try d.status(at:local.cutoff,in:ny).tone,.late)
+        XCTAssertEqual(try d.status(at:date,in:sh).localTime,"19:59")
+        let july = try Deadline(day:"2027-07-10",time:"23:59",aoe:true)
+        XCTAssertEqual(try july.status(at:date,in:ny).localTime,"07:59")
+        let end = try Deadline(day:d.day,aoe:true).status(at:local.cutoff,in:ny)
+        XCTAssertEqual(end.tone,.near)
+        XCTAssertEqual(end.cutoff,local.cutoff.addingTimeInterval(60))
+        let early = utc.date(from:"2026-12-19T09:00:00Z")!
+        XCTAssertEqual(Capture("Write due today AoE",on:now,today:now,localZone:ny,reference:early)?.entry.deadline?.day,old)
+    }
+
+    func testDeadlineBoundaries() throws {
+        let ny = TimeZone(identifier:"America/New_York")!
+        let utc = ISO8601DateFormatter()
+        let due = try Deadline(day:"2027-03-14")
+        let cutoff = utc.date(from:"2027-03-15T04:00:00Z")!
+        XCTAssertEqual(try due.status(at:cutoff.addingTimeInterval(-1),in:ny).label,"Due today")
+        XCTAssertEqual(try due.status(at:cutoff,in:ny).label,"Mar 14 · 1 day overdue")
+        for n in 1...4 {
+            let date = utc.date(from:"2027-03-1\(4-n)T13:00:00Z")!
+            let result = try due.status(at:date,in:ny)
+            XCTAssertEqual(result.tone,n == 4 ? .quiet : .near)
+            XCTAssertEqual(result.days,n)
+        }
+        for invalid in ["2027-03-14 02:30","2027-11-07 01:30"] {
+            XCTAssertTrue(Capture("Read due " + invalid,on:now,today:now,localZone:ny)?.issue != nil)
+        }
+    }
+
+    func testDeadlineNotebook() throws {
+        var row = Entry("Paper",note:"Check Figure 3",subtasks:[Subtask("Run"),Subtask("Upload")])
+        row.quadrant = .important
+        row.deadline = try Deadline(day:"2027-01-10",time:"23:59",aoe:true)
+        row.subtasks[0].deadline = try Deadline(day:now)
+        row.subtasks[1].deadline = try Deadline(day:"2027-01-10",aoe:true)
+        let db = Notebook(root)
+        var plan = try db.load()
+        plan.pages[now] = [row]
+        plan.move(row.id,to:Day.later)
+        try db.save(plan)
+        let saved = try Notebook(root).load().pages[Day.later]![0]
+        XCTAssertEqual(saved.markdown,row.markdown)
+        XCTAssertEqual(saved.deadline,row.deadline)
+        XCTAssertEqual(saved.subtasks.map(\.deadline),row.subtasks.map(\.deadline))
+        plan.move(row.id,to:now)
+        plan.toggleDone(row.id)
+        XCTAssertFalse(plan.report(ending:now).contains("due="))
+        XCTAssertTrue(plan.report(ending:now).contains("Check Figure 3"))
+        XCTAssertThrowsError(try Markdown.decode(row.markdown.replacingOccurrences(of:"23:59",with:"23:60"),day:now))
+        XCTAssertThrowsError(try Markdown.decode("- [ ] Test\n    <!-- today: due=2027-01-10 -->",day:now))
+    }
+
     func testPriorityMetadata() throws {
         let original = "- [ ] Write\n  > For Jo\n  - [x] Read"
         XCTAssertEqual(try Markdown.decode(original,day:now).first?.markdown,original)
