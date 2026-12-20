@@ -354,8 +354,8 @@ final class Model: ObservableObject {
     // Parse old plain Markdown steps on demand too. Reading one never rewrites
     // a notebook or requests Calendar permission.
     func stepCapture(_ text: String, on day: String, entering: Bool = true) -> Capture? {
-        guard text.contains(where:\.isNumber) || (entering && (text.localizedCaseInsensitiveContains("due") ||
-              text.contains("截止") || text.contains("截至"))) else { return nil }
+        guard entering || text.contains(where:\.isNumber) ||
+              text.localizedCaseInsensitiveContains("noon") || text.contains("点") || text.contains("时") else { return nil }
         return Capture(text,on:day,today:today,localZone:localZone(),reference:reference(),parseDeadline:entering)
     }
 
