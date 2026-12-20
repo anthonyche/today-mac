@@ -18,26 +18,31 @@ Updating? Quit the running copy from the sunrise menu before replacing the app. 
 
 | Type | What happens |
 | --- | --- |
-| `Walk to the library` | Adds a task to the day you're looking at. |
-| `Call Jo tomorrow 3pm` | Puts it on tomorrow's list with a 15:00 label. |
-| `Submit paper due Jan 10` | Keeps the task on this page and counts down to the next Jan 10. |
-| `提交论文 1月10日截止` | Sets the same date using Chinese text. |
-| `Send the proof next Friday` | Uses the next occurrence of Friday. |
-| `读完第三章 明天 10:00` | Adds it to tomorrow at 10:00. |
-| `Try a new route later` | Files it in Later, without a date. |
-| `\Call Jo tomorrow` | Keeps the words exactly as typed after the backslash. |
-
-Leave a space before a trailing date or time. You can use `YYYY-MM-DD`, `today`, `tomorrow`, `next Friday` (or another weekday), `今天`, `明天`, `后天`, `later` or `以后`. Use `3pm`, `3:30 pm` or `15:30`. With no zone, times are local. For another zone, put `UK time`, `ET`, `PT`, `UTC`, `北京时间` or an IANA name such as `Asia/Tokyo` next to the time. Relative dates refer to that zone. Today saves the converted local day and time in Markdown. If a clock change makes a time ambiguous, enter it in UTC.
+| `Walk to the library` | Adds an untimed task to the page you’re viewing. |
+| `Call Jo on Friday` | Puts the call on Friday’s list. |
+| `Send the draft due Friday` | Keeps the draft on this page with a Friday deadline. |
+| `Revise tomorrow by Fri at noon` | Plans work for tomorrow with a Friday 12:00 cutoff. |
+| `Call Jo Fri at 3 p.m. UK time` | Converts the appointment to your time zone and offers to add it to Calendar. |
+| `Review in 2 weeks` | Plans the review 14 days from today. |
+| `Submit due in 3 days` | Sets a deadline three calendar days from today. |
+| `Send slides by EOD` | Due at the end of today, with no Calendar event. |
+| `Send slides Friday by 5pm` | Sets the same cutoff as `Send slides by 5pm Friday`. |
+| `提交论文 下周五下午三点半截止` | Due at 15:30 on Friday of next week. |
+| `Try a new route later` | Files it in Later. |
+| `\Publish by Friday` | Keeps the words after the backslash as a literal title. |
 
 ## How Today reads a line
 
-Today recognizes a small set of date, time and link patterns on your Mac. It uses Swift and the system time zone database. No language model, server or account is involved.
+Use the same deadline phrases on tasks and subtasks. In `Call Jo tomorrow 3pm UK time due Friday 23:59 AoE`, the call and the deadline have separate clocks. Only the call can create a Calendar event, and only after you confirm.
 
-Try `Revise the paper tomorrow due next Friday`. The title is **Revise the paper**. The work goes on tomorrow’s list. The deadline is the next Friday on the calendar. Moving the task changes only the list it appears on. There’s no appointment to add to Calendar.
+- **Weekdays.** `due Friday`, `due this Friday` and `by Fri` use the first Friday on or after today. `next Friday` always looks strictly ahead. On a Friday that means seven days later. For a plan without a time, write `on Friday`. This keeps titles like `Black Friday` intact.
+- **Dates.** Try `tomorrow`, `tmrw`, `day after tomorrow`, `in a week`, `Jan 10th`, `10 Jan 2027` or `2027-01-10`. A month and day without a year use the next occurrence, including today.
+- **Clocks.** Use `noon`, `3pm`, `3:30 p.m.` or `15:30`. For appointments, put `UK time`, `ET`, `PT`, `UTC`, `北京时间` or a name such as `Asia/Tokyo` next to the clock. Relative dates use the specified time zone. Deadlines support local time and AoE.
+- **Uncertain dates.** Today doesn’t assign a time to “afternoon” or pick a day for “next week”. Use a date alone or specify a time. Start a task with a backslash to keep the wording as written.
 
-Write `due next Friday` at the end for the next occurrence of Friday. Shorter phrases like `due Friday` and loose times like `Friday afternoon` stay in the title. A leading backslash keeps a task literal, even if it ends in a word such as `later`.
+Swift rules and the system time zone database handle parsing on your Mac. No language model or network connection is involved.
 
-[Dates and clocks](../Sources/TodayCore/TimeHints.swift) · [Deadlines](../Sources/TodayCore/Deadline.swift) · [Meeting links](../Sources/TodayCore/Meeting.swift)
+[Date phrases](../Sources/TodayCore/DatePhrase.swift) · [Clocks](../Sources/TodayCore/TimeHints.swift) · [Deadlines](../Sources/TodayCore/Deadline.swift) · [Meeting links](../Sources/TodayCore/Meeting.swift)
 
 ## Deadlines
 
