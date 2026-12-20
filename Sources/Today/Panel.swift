@@ -182,6 +182,37 @@ private struct JoinButton: View {
     }
 }
 
+private struct DueLabel: View {
+    let status: Deadline.Status?
+    var step = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let tone = status?.tone ?? .late
+        let amber = scheme == .dark ? Color(red:1,green:0.72,blue:0.37) : Color(red:0.60,green:0.32,blue:0.025)
+        let red = scheme == .dark ? Color(red:1,green:0.49,blue:0.46) : Color(red:0.73,green:0.16,blue:0.14)
+        let ink: Color = tone == .late ? red : tone == .near ? amber : .secondary
+        HStack(spacing:4) {
+            Image(systemName:"flag").font(.system(size:11))
+            Text((step ? "Step · " : "") + (status?.label ?? "Check deadline"))
+                .font(.system(size:12,weight:.medium).monospacedDigit())
+                .multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
+        }.foregroundColor(ink).padding(.horizontal,5).padding(.vertical,3)
+            .background(ink.opacity(tone == .quiet ? 0 : 0.095),in:RoundedRectangle(cornerRadius:6))
+            .help(status?.detail ?? "Check the local time")
+    }
+}
+
+private struct DuePreview: View {
+    let status: Deadline.Status
+    var body: some View {
+        Label(status.detail,systemImage:"flag")
+            .font(.system(size:12,weight:.medium).monospacedDigit())
+            .foregroundColor(status.tone == .late ? Color.red : .secondary)
+            .fixedSize(horizontal:false,vertical:true)
+    }
+}
+
 struct Row: View {
     @ObservedObject var model: Model
     let item: Entry
@@ -213,6 +244,7 @@ struct Row: View {
             }
         }
         if !item.done { Divider() }
+        Button(item.deadline == nil ? "Set deadline…" : "Edit deadline…") { model.editDeadline(item) }
         Button("Edit task       ⌘E") { model.edit(item) }
         Button("Add subtask       ⌘↩") { model.beginStep(item.id) }
         if item.time != nil && day != Day.later {
@@ -261,7 +293,7 @@ struct Row: View {
     }
 
     func stepRow(_ step: Subtask) -> some View {
-        let value = model.stepCapture(step.title,on:day)
+        let value = model.stepCapture(step.title,on:day,entering:false)
         let when = value?.issue == nil ? value?.moment : nil
         let meeting = MeetingText(when == nil ? step.title : (value?.entry.title ?? step.title))
         let title = meeting.title
@@ -286,6 +318,9 @@ struct Row: View {
                         .accessibilityLabel("Subtask actions for " + title)
                 }
             }
+            if !item.done && !step.done, let due = step.deadline {
+                deadlineButton(due,step:step).padding(.leading,compact ? 0 : 23)
+            }
             if compact && (when != nil || !meeting.links.isEmpty) {
                 HStack(spacing:8) { stepDetails(step,meeting,when) }.padding(.leading,22)
             }
@@ -304,6 +339,7 @@ struct Row: View {
     }
 
     @ViewBuilder func stepActions(_ step: Subtask, timed: Bool) -> some View {
+        Button(step.deadline == nil ? "Set deadline…" : "Edit deadline…") { model.editDeadline(item,step:step) }
         Button("Edit subtask") { model.beginStep(item.id,editing:step) }
         if timed { Button("Add to Calendar…") { model.offerStepCalendar(step,under:item.id) } }
         Button("Delete subtask",role:.destructive) { model.changeStep(item.id,step.id,remove:true) }
@@ -327,6 +363,9 @@ struct Row: View {
                     .fixedSize(horizontal:false,vertical:true).padding(.leading,6)
             } else if value?.entry.time != nil && value?.day == Day.later {
                 Text("Include a date to add this to Calendar.").font(.caption).foregroundColor(.secondary)
+            }
+            if value?.issue == nil, let due = value?.entry.deadline, let status = model.status(due) {
+                DuePreview(status:status).padding(.leading,6)
             }
         }
     }
@@ -359,6 +398,20 @@ struct Row: View {
         }
     }
 
+    private func deadlineButton(_ deadline: Deadline, step: Subtask? = nil) -> some View {
+        let status = model.status(deadline)
+        return Button { model.editDeadline(item,step:step) } label: {
+            DueLabel(status:status)
+        }.buttonStyle(.plain).accessibilityLabel("Edit deadline · " + (status?.label ?? "Check time"))
+            .accessibilityValue(status?.detail ?? deadline.day)
+    }
+
+    private func taskTitle(_ text: String) -> some View {
+        Text(text).font(.system(size:compact ? 13.5 : 15,weight:current ? .medium : .regular))
+            .strikethrough(striking).foregroundColor(item.open ? .primary : .secondary)
+            .lineLimit(3).fixedSize(horizontal:false,vertical:true).frame(minHeight:24)
+    }
+
     var parent: some View {
         let meeting = item.meeting
         return VStack(alignment:.leading,spacing:0) {
@@ -367,9 +420,19 @@ struct Row: View {
                     model.toggle(item.id,reduceMotion:reduceMotion)
                 }
                 VStack(alignment:.leading,spacing:4) {
-                    Text(meeting.title).font(.system(size:compact ? 13.5 : 15,weight:current ? .medium : .regular))
-                        .strikethrough(striking).foregroundColor(item.open ? .primary : .secondary)
-                        .lineLimit(3).fixedSize(horizontal:false,vertical:true).frame(minHeight:24)
+                    if item.open && !compact, let due = item.deadline {
+                        ViewThatFits(in:.horizontal) {
+                            HStack(spacing:8) {
+                                taskTitle(meeting.title).fixedSize()
+                                Spacer(minLength:0)
+                                deadlineButton(due).fixedSize()
+                            }
+                            VStack(alignment:.leading,spacing:1) {
+                                taskTitle(meeting.title)
+                                deadlineButton(due)
+                            }
+                        }
+                    } else { taskTitle(meeting.title) }
                     if !meeting.note.isEmpty && !item.done {
                         HStack(alignment:.firstTextBaseline,spacing:5) {
                             Image(systemName:"arrow.turn.down.right").font(.system(size:11,weight:.semibold)).foregroundColor(Ink.orange)
@@ -387,6 +450,14 @@ struct Row: View {
                     }.menuStyle(.borderlessButton).menuIndicator(.hidden).tint(Color.secondary.opacity(0.8))
                         .frame(width:compact ? 21 : 24,height:24).help("Task actions").accessibilityLabel("Task actions for " + meeting.title)
                 }
+            }
+            if compact && item.open, let due = item.deadline {
+                deadlineButton(due)
+            }
+            if item.open && !expanded, let step = model.approaching(item.subtasks.filter { !$0.done }.compactMap(\.deadline)) {
+                Button { model.showSteps(item.id) } label: { DueLabel(status:step,step:true) }
+                    .buttonStyle(.plain).padding(.leading,compact ? 0 : 23)
+                    .accessibilityLabel("Show subtasks · " + step.label)
             }
             if compact && (current || !meeting.links.isEmpty || !item.subtasks.isEmpty || item.time != nil) {
                 ViewThatFits(in:.horizontal) {
@@ -464,6 +535,7 @@ struct Panel: View {
             switch m.mode {
             case .list: main(narrow:narrow)
             case .editor: editor
+            case .deadline: deadlineEditor
             case .find: search
             case .settings: settings
             case .report: report
@@ -543,7 +615,8 @@ struct Panel: View {
                                         Text("\(m.later.filter(\.open).count)").font(.system(size:12)).monospacedDigit()
                                         Spacer()
                                         if overLater { Text("Drop in Later").font(.caption).foregroundColor(Ink.orange) }
-                                        else if m.showLater { Text("No date").font(.caption) }
+                                        else if !m.showLater, let due = m.laterDeadline { DueLabel(status:due) }
+                                        else if m.showLater { Text("Unscheduled").font(.caption) }
                                     }.padding(.horizontal,11).padding(.vertical,13).foregroundColor(.secondary)
                                         .contentShape(Rectangle())
                                 }.buttonStyle(.plain)
@@ -768,6 +841,9 @@ struct Panel: View {
             }.padding(.horizontal,13).frame(height:44)
                 .background(Color.primary.opacity(0.036),in:RoundedRectangle(cornerRadius:11))
                 .overlay(RoundedRectangle(cornerRadius:11).strokeBorder(active == .add ? Ink.orange.opacity(0.5) : Ink.faint))
+            if value?.issue == nil, let due = value?.entry.deadline, let status = m.status(due) {
+                DuePreview(status:status).padding(.leading,9)
+            }
             if let label = value?.preview {
                 Label(label,systemImage:"globe").font(.system(size:12,weight:.medium).monospacedDigit())
                     .foregroundColor(.secondary).padding(.leading,9)
@@ -863,7 +939,7 @@ struct Panel: View {
             } else {
                 Text("esc  Back")
                 Spacer()
-                Text(m.mode == .editor ? "⌘↩  Save" : "Today")
+                Text(m.mode == .editor || m.mode == .deadline ? "⌘↩  Save" : "Today")
             }
         }.font(.system(size:11.5,weight:.medium)).foregroundColor(.secondary)
             .lineLimit(1).minimumScaleFactor(0.85)
@@ -877,6 +953,58 @@ struct Panel: View {
             Text(name).font(.system(size:25,weight:.semibold,design:.serif))
             Spacer()
         }.padding(.bottom,15)
+    }
+
+    var deadlineEditor: some View {
+        let original = m.deadlineDraft.original
+        let preview = Result { try m.deadlineDraft.value().status(at:m.reference(),in:m.localZone()) }
+        return VStack(alignment:.leading,spacing:15) {
+            HStack(spacing:8) {
+                Icon("chevron.left","Back") { m.closeDeadline() }
+                Text("Deadline").font(.system(size:25,weight:.semibold,design:.serif))
+                Spacer()
+            }
+            Text(m.deadlineDraft.title).lineLimit(2).foregroundColor(.secondary)
+            Divider()
+            HStack {
+                DatePicker("Date",selection:$m.deadlineDraft.date,displayedComponents:.date)
+                    .datePickerStyle(.field).fixedSize()
+                    .environment(\.locale,Locale(identifier:"en_US"))
+                    .environment(\.calendar,Day.calendar)
+                Spacer()
+                Text("Time")
+                TextField("End of day",text:$m.deadlineDraft.clock).textFieldStyle(.roundedBorder)
+                    .frame(width:95).help("Optional 24-hour time, e.g. 23:59")
+            }
+            HStack {
+                Picker("Time zone",selection:$m.deadlineDraft.aoe) {
+                    Text("Local").tag(false)
+                    Text("AoE").tag(true)
+                }.pickerStyle(.segmented).fixedSize()
+                Spacer()
+                if m.deadlineDraft.aoe { Text("UTC−12").foregroundColor(.secondary) }
+            }
+            switch preview {
+            case .success(let value):
+                VStack(alignment:.leading,spacing:5) {
+                    DueLabel(status:value)
+                    Text(value.detail).font(.callout).foregroundColor(.secondary)
+                        .fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
+                }
+            case .failure(let error):
+                Text(error.localizedDescription).foregroundColor(Ink.orange).fixedSize(horizontal:false,vertical:true)
+            }
+            Spacer(minLength:0)
+            HStack {
+                if original != nil {
+                    Button("Remove Deadline") { m.saveDeadline(remove:true) }
+                }
+                Spacer()
+                Button("Cancel") { m.closeDeadline() }
+                Button("Save") { m.saveDeadline() }.buttonStyle(.borderedProminent)
+                    .disabled((try? preview.get()) == nil).keyboardShortcut(.defaultAction)
+            }
+        }.padding(25)
     }
 
     var editor: some View {

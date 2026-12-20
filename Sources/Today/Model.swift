@@ -8,7 +8,22 @@ enum Shortcut: String, CaseIterable {
 }
 
 enum Field: Hashable { case add, subtask(UUID), title, note, time, find }
-enum Mode { case list, find, editor, settings, report }
+enum Mode { case list, find, editor, deadline, settings, report }
+
+struct DeadlineDraft {
+    var parent: UUID?
+    var step: UUID?
+    var title = ""
+    var original: Deadline?
+    var date = Date()
+    var clock = ""
+    var aoe = false
+
+    func value() throws -> Deadline {
+        let text = clock.trimmingCharacters(in:.whitespaces)
+        return try Deadline(day:Day.key(date),time:text.isEmpty ? nil : text,aoe:aoe)
+    }
+}
 
 protocol LoginItem {
     var status: SMAppService.Status { get }
@@ -50,6 +65,7 @@ final class Model: ObservableObject {
     var reference: () -> Date = { Date() }
     @Published var query = ""
     @Published var draft = Entry("")
+    @Published var deadlineDraft = DeadlineDraft()
     @Published var editTime = ""
     @Published var focus: Field? = nil
     @Published var notice = ""
@@ -171,7 +187,7 @@ final class Model: ObservableObject {
                 if let selected, read.day(of:selected) == nil { self.selected = nil }
             }
             problem = ""
-            if autoCarry && !pending.isEmpty && mode != .editor { carry(today) }
+            if autoCarry && !pending.isEmpty && mode != .editor && mode != .deadline { carry(today) }
         } catch { problem = error.localizedDescription }
     }
 
@@ -337,9 +353,10 @@ final class Model: ObservableObject {
 
     // Parse old plain Markdown steps on demand too. Reading one never rewrites
     // a notebook or requests Calendar permission.
-    func stepCapture(_ text: String, on day: String) -> Capture? {
-        guard text.contains(where:\.isNumber) else { return nil }
-        return Capture(text,on:day,today:today,localZone:localZone(),reference:reference())
+    func stepCapture(_ text: String, on day: String, entering: Bool = true) -> Capture? {
+        guard text.contains(where:\.isNumber) || (entering && (text.localizedCaseInsensitiveContains("due") ||
+              text.contains("截止") || text.contains("截至"))) else { return nil }
+        return Capture(text,on:day,today:today,localZone:localZone(),reference:reference(),parseDeadline:entering)
     }
 
     func saveStep() {
@@ -349,12 +366,15 @@ final class Model: ObservableObject {
         guard !text.contains(where:\.isNewline) else { flash("Enter one subtask at a time"); return }
         let value = stepCapture(text,on:day)
         if let issue = value?.issue { flash(issue); return }
-        var step = Subtask(value?.datedText ?? text)
+        let title = value?.datedText ?? value?.withoutDeadline ?? text
+        var step = Subtask(title)
+        step.deadline = value?.entry.deadline
         let editing = editingStep != nil
         if let editingStep {
             guard let i = item.subtasks.firstIndex(where:{ $0.id == editingStep }) else { return }
             step = item.subtasks[i]
-            step.title = value?.datedText ?? text
+            step.title = title
+            if let due = value?.entry.deadline { step.deadline = due }
             guard commit({ $0.change(id) { $0.subtasks[i] = step } }) else { return }
         } else {
             guard commit({ $0.change(id) { $0.subtasks.append(step) } }) else { return }
@@ -374,7 +394,7 @@ final class Model: ObservableObject {
 
     func offerStepCalendar(_ step: Subtask, under parent: UUID, parsed: Capture? = nil) {
         guard !calendarBusy, let day = plan.day(of:parent),
-              let value = parsed ?? stepCapture(step.title,on:day),
+              let value = parsed ?? stepCapture(step.title,on:day,entering:false),
               value.issue == nil, let when = value.moment else { return }
         let source = CalendarOffer.StepSource(parent:parent,day:day,text:step.title)
         let meeting = value.entry.meeting
@@ -554,6 +574,61 @@ final class Model: ObservableObject {
         }
     }
 
+    func status(_ deadline: Deadline) -> Deadline.Status? {
+        try? deadline.status(at:reference(),in:localZone())
+    }
+
+    func approaching(_ deadlines: [Deadline]) -> Deadline.Status? {
+        deadlines.compactMap(status).filter { $0.tone != .quiet }.min { $0.cutoff < $1.cutoff }
+    }
+
+    var laterDeadline: Deadline.Status? {
+        approaching(later.filter(\.open).flatMap { entry in
+            [entry.deadline].compactMap { $0 } + entry.subtasks.filter { !$0.done }.compactMap(\.deadline)
+        })
+    }
+
+    func editDeadline(_ item: Entry, step: Subtask? = nil) {
+        let old = step == nil ? item.deadline : step?.deadline
+        let initial = old?.day ?? (page < today ? today : page)
+        deadlineDraft = DeadlineDraft(parent:item.id,step:step?.id,
+            title:step.map { MeetingText($0.title).title } ?? item.meeting.title, original:old,
+            date:Day.date(initial) ?? reference(),clock:old?.time ?? "",aoe:old?.aoe ?? false)
+        focus = nil
+        mode = .deadline
+    }
+
+    func closeDeadline() {
+        let parent = deadlineDraft.parent
+        deadlineDraft = DeadlineDraft()
+        mode = .list
+        focus = stepParent.map { .subtask($0) }
+        DispatchQueue.main.async { [weak self] in self?.scrollTarget = parent }
+    }
+
+    func saveDeadline(remove: Bool = false) {
+        guard let id = deadlineDraft.parent, let item = plan.entry(id) else {
+            flash("Task changed on disk. Reopen it."); return
+        }
+        do {
+            let due = remove ? nil : try deadlineDraft.value()
+            _ = try due?.status(at:reference(),in:localZone())
+            let step = deadlineDraft.step
+            let index = item.subtasks.firstIndex { $0.id == step }
+            if step != nil && index == nil { flash("Subtask no longer exists."); return }
+            let current = step == nil ? item.deadline : index.flatMap { item.subtasks[$0].deadline }
+            guard current == deadlineDraft.original else {
+                flash("Deadline changed. Reopen it before saving."); return
+            }
+            if commit({ plan in
+                plan.change(id) { row in
+                    if let index { row.subtasks[index].deadline = due }
+                    else { row.deadline = due }
+                }
+            }) { closeDeadline() }
+        } catch { flash(error.localizedDescription) }
+    }
+
     func edit(_ item: Entry, field: Field = .title) {
         selected = item.id
         draft = item
@@ -571,6 +646,14 @@ final class Model: ObservableObject {
         else if let clock = Day.time(editTime) { value.time = clock }
         else { flash("Use 24-hour time, like 14:30"); return }
         guard let old = plan.entry(value.id) else { flash("Task changed on disk. Reopen it."); return }
+        if old.title != value.title {
+            do {
+                if let parsed = try Deadline.extract(value.title,today:today,localZone:localZone(),reference:reference()) {
+                    value.title = parsed.title
+                    value.deadline = parsed.deadline
+                }
+            } catch { flash(error.localizedDescription); return }
+        }
         var instant: Moment?
         if let time = value.time, let day = plan.day(of:value.id), day != Day.later,
            value.time != old.time || value.meeting.links != old.meeting.links {
@@ -644,6 +727,11 @@ final class Model: ObservableObject {
             case "-": resize?(.smaller); return true
             default: break
             }
+        }
+        if mode == .deadline {
+            if code == 53 { closeDeadline(); return true }
+            if f == .command && code == 36 { saveDeadline(); return true }
+            return false
         }
         if code == 53 {
             if mode == .list && stepParent != nil { cancelStep(); return true }

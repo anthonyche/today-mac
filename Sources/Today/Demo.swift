@@ -5,13 +5,6 @@ import TodayCore
 import ImageIO
 import UniformTypeIdentifiers
 
-// Render the success path without asking for macOS access or writing events.
-private final class DemoCalendar: CalendarWriter {
-    var added: CalendarOffer?
-    func authorize(_ completion: @escaping (Result<Void,Error>) -> Void) { completion(.success(())) }
-    func save(_ offer: CalendarOffer) throws { added = offer }
-}
-
 // Exercise the real panel and model with a dated, in-memory notebook.
 // No capture of the user's desktop, preferences or files.
 @MainActor
@@ -20,22 +13,10 @@ enum Demo {
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
         let dark = ProcessInfo.processInfo.environment["TODAY_DEMO_DARK"] == "1"
         NSApp.appearance = NSAppearance(named:dark ? .darkAqua : .aqua)
-        let calendar = DemoCalendar()
-        let m = Model(book:nil,now:"2026-05-11",calendar:calendar)
+        let m = Model(book:nil,now:"2026-12-19")
         m.shortcut = .optionSpace
         m.localZone = { TimeZone(identifier:"America/New_York")! }
-        m.reference = { ISO8601DateFormatter().date(from:"2026-05-11T12:00:00Z")! }
-        let article = Entry("Finish the field notes")
-        let ticket = Entry("Book train tickets")
-        let copy = Entry("Meet the editor https://meet.google.com/abc-defg-hij",time:"14:30")
-        let groceries = Entry("Pick up lemons")
-        m.plan = Plan([m.today:[article,ticket,copy,groceries],Day.later:[Entry("Try the new bike route"),Entry("Replant basil")],
-                       "2026-05-07":[Entry("Choose cover photos",done:true), Entry("Plan the north trail walk",done:true)],
-                       "2026-05-09":[Entry("Scan the negatives",done:true)]])
-        m.plan.change(article.id) { $0.quadrant = .important }
-        m.plan.change(ticket.id) { $0.quadrant = .urgent }
-        m.plan.change(copy.id) { $0.quadrant = .both }
-        m.plan.change(groceries.id) { $0.quadrant = .neither }
+        m.reference = { ISO8601DateFormatter().date(from:"2026-12-19T17:00:00Z")! }
         let rect = CGRect(origin:.zero,size:PanelLayout.standard)
         let host = NSHostingView(rootView:Panel(m:m))
         let window = NSWindow(contentRect:rect,styleMask:.borderless,backing:.buffered,defer:false)
@@ -96,85 +77,44 @@ enum Demo {
             }
         }
 
-        snap("Your day in one shortcut.",1.35,"⌥ Space")
-        m.input = "Send the draft"
-        snap("A title is enough.",1.05)
+        m.input = "Submit paper due Jan 10 23:59 AoE"
+        snap("Type the deadline as it appears in the call for papers.",1.85,"⌥ Space")
         m.add()
-        let draft = m.todayEntries.last!
-        m.displayMatrix(true)
-        snap("Sort by importance and urgency when it helps.",2.0,"⌘ 2")
-        for (x,y) in [(120,100),(131,130),(152,158)] {
-            host.rootView = Panel(m:m,sampleDrag:RowDrag(id:draft.id,point:CGPoint(x:x,y:y)))
-            snap("Drag into any quadrant.",y == 158 ? 0.78 : 0.14)
-        }
-        host.rootView = Panel(m:m)
-        precondition(m.drop(draft.id,before:nil,on:m.page,quadrant:.both))
-        m.toggleNow(draft.id)
+        let paper = m.todayEntries[0]
+        let id = paper.id
+        precondition(m.offer == nil && m.status(paper.deadline!)?.days == 23)
         m.selected = nil
-        snap("Pick one task for Now.",2.0,"⌘ K")
-        window.setContentSize(CGSize(width:rect.width+64,height:rect.height+48))
-        snap("Make room without moving the center.",1.6,"⌘ +")
-        window.setContentSize(rect.size)
-        snap("Back to the original size.",1.0,"⌘ 0")
-        m.displayMatrix(false)
-        snap("Now stays at the top of your list.",1.35,"⌘ 1")
-        m.toggle(draft.id)
-        snap("Check it off.",0.55)
-        m.finishCompletion(draft.id)
-        m.selected = nil
-        snap("Done keeps today's progress in sight.",1.8)
-        m.toggleDoneSection()
-        m.beginStep(article.id)
-        m.stepText = "Choose three photos"
-        snap("Break a task into steps.",1.25,"⌘ Return")
+        snap("Jan 10, 23:59 AoE is Jan 11, 06:59 in New York.",1.6,"↩")
+        m.beginStep(id)
+        m.stepText = "Rerun the baseline due today"
         m.saveStep()
-        m.stepText = "Check the trail names"
+        m.stepText = "Revise Figure 3 due Dec 22"
+        m.saveStep()
+        m.stepText = "Upload the final PDF"
         m.saveStep()
         m.cancelStep()
         m.selected = nil
-        snap("Press Return for the next one.",1.15)
-        m.changeStep(article.id,m.plan.entry(article.id)!.subtasks[0].id)
-        snap("Check off one step at a time.",1.35)
-        m.showSteps(article.id)
-        snap("Fold the details away.",1.25)
-        for (x,y) in [(160,168),(186,211),(207,257),(230,291)] {
-            host.rootView = Panel(m:m,sampleDrag:RowDrag(id:groceries.id,point:CGPoint(x:x,y:y)))
-            snap("Drag a task into Later.",y == 291 ? 1.0 : 0.18)
-        }
-        host.rootView = Panel(m:m)
-        precondition(m.drop(groceries.id,before:nil,on:Day.later))
-        snap("It can wait.",1.45)
-        m.showLater = false
-        m.notice = ""
-        m.beginStep(article.id)
-        m.stepText = "Call Jo"
-        snap("A subtask can have a time, too.",1.1)
-        m.stepText = "Call Jo 3pm"
-        snap("Add a time zone if you need one.",0.85)
-        m.stepText = "Call Jo 3pm UK time"
-        snap("See the time on your Mac before you save.",2.15)
-        let link = "https://zoom.us/j/000000000"
-        m.stepText += " " + link
-        snap("Paste a meeting link on the same line.",1.85)
-        m.saveStep()
-        precondition(m.offer?.links.count == 1 && m.offer?.eventURL == nil)
-        snap("The link stays on your Mac by default.",2.25)
-        m.offer?.includeLink = true
-        snap("Include the link in this event if you like.",2.15)
-        m.confirmCalendar()
-        precondition(calendar.added?.step != nil && calendar.added?.title == "Call Jo" && calendar.added?.moment.time == "10:00")
-        precondition(calendar.added?.eventURL?.absoluteString == link)
-        m.selected = nil
-        snap("Join from a task or a subtask.",2.15)
-        m.notice = ""
-        m.edit(m.plan.entry(article.id)!,field:.note)
-        m.draft.note = "Start with the photos from the north trail."
-        snap("Leave yourself a note.",1.25,"⌘ R")
+        snap("Give each step its own deadline, if it needs one.",1.55,"⌘ ↩")
+        m.changeStep(id,m.todayEntries[0].subtasks[0].id)
+        m.selected = id
+        snap("One experiment done.",1.15)
+        m.edit(m.plan.entry(id)!,field:.note)
+        m.draft.note = "Check the outlier in Figure 3."
+        snap("Leave a note for tomorrow.",1.45,"⌘ R")
         m.saveEdit()
-        m.move(article.id,to:Day.offset(m.today,1))
-        m.go(Day.offset(m.today,1))
+        m.selected = id
         m.notice = ""
-        snap("Tomorrow, pick up where you left off.",2)
+        snap("Move the work to tomorrow. The deadline stays put.",1.75,"⌘ →")
+        m.move(id,to:"2026-12-20")
+        m.reference = { ISO8601DateFormatter().date(from:"2026-12-20T14:00:00Z")! }
+        m.todayChanged("2026-12-20")
+        m.go(m.today)
+        m.selected = nil
+        m.notice = ""
+        let morning = m.todayEntries[0]
+        precondition(morning.deadline == paper.deadline && m.status(morning.deadline!)?.days == 22)
+        precondition(morning.subtasks[0].done && morning.note == "Check the outlier in Figure 3.")
+        snap("The next morning, pick up where you left off.",2.2,"⌥ Space")
         guard let dest = CGImageDestinationCreateWithURL(target as CFURL,UTType.gif.identifier as CFString,frames.count,nil) else { fatalError() }
         CGImageDestinationSetProperties(dest,[kCGImagePropertyGIFDictionary:[kCGImagePropertyGIFLoopCount:0]] as CFDictionary)
         for frame in frames {

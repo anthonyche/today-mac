@@ -138,6 +138,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NotificationCenter.default.addObserver(self,selector:#selector(refresh),name:.NSCalendarDayChanged,object:nil)
         NotificationCenter.default.addObserver(self,selector:#selector(refresh),name:.NSSystemTimeZoneDidChange,object:nil)
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(refresh),name:NSWorkspace.didWakeNotification,object:nil)
+        // Re-evaluate open deadlines on minute boundaries even when the
+        // floating panel stays visible across a cutoff or a time-zone change.
+        let tick = Timer(fire:Date(timeIntervalSince1970:(Date().timeIntervalSince1970/60).rounded(.down)*60+60),
+                         interval:60,repeats:true) { [weak self] _ in
+            guard let self, self.panel.isVisible else { return }
+            self.model.objectWillChange.send()
+        }
+        RunLoop.main.add(tick,forMode:.common)
         if !startedAtLogin || model.hotkeyError { show() }
     }
 
@@ -162,7 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return true
     }
 
-    @objc func refresh() { model.refresh() }
+    @objc func refresh() { model.refresh(); model.objectWillChange.send() }
     @objc func showFromMenu() { show() }
 
     @objc func statusClick() {
@@ -179,7 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc func preferences() {
-        guard model.mode != .editor else {
+        guard model.mode != .editor && model.mode != .deadline else {
             show()
             model.flash("Save or cancel the edit first.")
             return
