@@ -9,8 +9,8 @@ import UniformTypeIdentifiers
 /// notebook access, external meetings or Calendar writes.
 @MainActor
 enum Demo {
-    private static let canvas = NSSize(width:604,height:536)
-    private static let panelSize = NSSize(width:538,height:408)
+    private static let canvas = NSSize(width:676,height:698)
+    private static let panelSize = NSSize(width:610,height:570)
     private static let ink = NSColor(srgbRed:0.16,green:0.16,blue:0.15,alpha:1)
     private static let sage = NSColor(srgbRed:0.14,green:0.40,blue:0.36,alpha:1)
     private static let note = "Slide 6 — add the demo link."
@@ -95,9 +95,14 @@ enum Demo {
 
         // Render at Retina resolution even when building on a 1x display.
         let rect = NSRect(x:0,y:0,width:panelSize.width*2,height:panelSize.height*2)
-        let view = Panel(m:m).environment(\.displayScale,2).frame(width:panelSize.width,height:panelSize.height)
-            .scaleEffect(2).frame(width:rect.width,height:rect.height)
-        let host = NSHostingView(rootView:view)
+        var regions = [ListRegion:CGRect]()
+        func panel(_ drag: RowDrag? = nil) -> some View {
+            Panel(m:m,sampleDrag:drag)
+                .onPreferenceChange(ListFrames.self) { regions = $0 }
+                .environment(\.displayScale,2).frame(width:panelSize.width,height:panelSize.height)
+                .scaleEffect(2).frame(width:rect.width,height:rect.height)
+        }
+        let host = NSHostingView(rootView:panel())
         let window = NSWindow(contentRect:rect,styleMask:.borderless,backing:.buffered,defer:false)
         window.isOpaque = false
         window.backgroundColor = .clear
@@ -139,33 +144,71 @@ enum Demo {
         m.add()
         precondition(m.todayEntries.last?.time == "14:00")
         m.skipCalendar()
+        let call = m.todayEntries.last!
+        m.prioritize(call.id,.both)
         m.input = "Return library books"
         m.add()
-        m.toggleNow(slides.id)
+        let books = m.todayEntries.last!
         m.focus = nil
-        let first = capture()
-        hold("TUESDAY   1:45 PM","The call’s at 2. The slides are due Friday.",2.4,first)
+        let afternoon = "TUESDAY   1:45 PM"
+        hold(afternoon,"The call’s at 2. The slides are due Friday.",2.1,capture())
+
+        // One decision before the call. Read the actual row and quadrant frames
+        // again after each drop because the Unsorted section changes height.
+        m.displayMatrix(true)
+        let choice = "The books can wait. I’ll start the slides."
+        func matrix(_ duration: Double) {
+            hold(afternoon,choice,duration,capture(),shortcut:"⌘ 2")
+        }
+        matrix(0.75)
+        func sort(_ item: Entry, into quadrant: Quadrant, duration: Double) {
+            guard let row = regions[.row(item.id)], let target = regions[.quadrant(quadrant)] else {
+                fatalError("Could not measure the Matrix")
+            }
+            let start = CGPoint(x:row.minX+122,y:row.midY)
+            let end = CGPoint(x:target.maxX-106,y:target.maxY-14)
+            precondition(target.contains(end) && m.plan.entry(item.id)?.quadrant == nil)
+            for i in 0...9 {
+                let t = CGFloat(i)/9
+                let u = t*t*(3-2*t)
+                // Curve down toward the lower quadrant, across toward the upper one.
+                let arc: CGFloat = quadrant == .neither ? -36 : 18
+                let point = CGPoint(x:start.x+(end.x-start.x)*u, y:start.y+(end.y-start.y)*u-arc*sin(t * .pi))
+                host.rootView = panel(RowDrag(id:item.id,point:point))
+                matrix(i == 9 ? 0.20 : 0.06)
+            }
+            host.rootView = panel()
+            precondition(m.drop(item.id,before:nil,on:m.page,quadrant:quadrant))
+            precondition(m.plan.entry(item.id)?.quadrant == quadrant)
+            m.selected = nil
+            matrix(duration)
+        }
+        sort(books,into:.neither,duration:0.5)
+        sort(slides,into:.important,duration:1.45)
+        m.displayMatrix(false)
+        m.toggleNow(slides.id)
+        precondition(m.activeEntries.first?.id == slides.id && m.todayEntries.count == 3)
 
         // Show the actual note field, then the saved line under its task.
         m.reference = { ISO8601DateFormatter().date(from:"2027-01-12T18:59:00Z")! }
         let pause = "TUESDAY   1:59 PM", thought = "A quick note before I join."
         m.select(slides.id)
-        hold(pause,thought,0.66,capture(),shortcut:"⌘ R")
+        hold(pause,thought,0.76,capture(),shortcut:"⌘ R")
         m.edit(m.plan.entry(slides.id)!,field:.note)
-        hold(pause,thought,0.24,capture(),shortcut:"⌘ R")
+        hold(pause,thought,0.18,capture(),shortcut:"⌘ R")
         for n in stride(from:2,to:note.count,by:2) {
             m.draft.note = String(note.prefix(n))
-            hold(pause,thought,n == 8 ? 0.22 : 0.09,capture(),shortcut:"⌘ R")
+            hold(pause,thought,n == 8 ? 0.19 : 0.08,capture(),shortcut:"⌘ R")
         }
         m.draft.note = note
-        hold(pause,thought,0.92,capture(),shortcut:"⌘ R")
+        hold(pause,thought,0.81,capture(),shortcut:"⌘ R")
         m.saveEdit()
         precondition(m.plan.entry(slides.id)?.note == note && m.selected == slides.id)
         let saved = capture()
         let move = "I’ll finish the slides tomorrow."
         hold(pause,move,0.35,saved,shortcut:"⌘ →")
         for i in 1...5 { hold(pause,move,0.06,saved,shortcut:"⌘ →",underline:CGFloat(i)/5) }
-        hold(pause,move,1.52,saved,shortcut:"⌘ →",underline:1)
+        hold(pause,move,1.29,saved,shortcut:"⌘ →",underline:1)
 
         let next = "2027-01-13"
         precondition(m.move(slides.id,to:next))
@@ -181,9 +224,9 @@ enum Demo {
         m.skipCalendar()
         m.focus = nil
         let item = m.todayEntries[0]
-        precondition(item.id == slides.id && item.deadline == slides.deadline)
+        precondition(item.id == slides.id && item.deadline == slides.deadline && item.quadrant == .important)
         precondition(m.status(item.deadline!)?.days == 2 && item.note == note && m.pending.isEmpty)
-        hold("WEDNESDAY   9:10 AM","Back to slide 6. Still due Friday.",3.05,capture(),morning:true,underline:1)
+        hold("WEDNESDAY   9:10 AM","Back to slide 6. Still due Friday.",2.65,capture(),morning:true,underline:1)
 
         let target = folder.appendingPathComponent("demo.gif")
         guard let dest = CGImageDestinationCreateWithURL(target as CFURL,UTType.gif.identifier as CFString,frames.count,nil) else { fatalError() }
