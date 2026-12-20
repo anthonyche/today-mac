@@ -7,19 +7,19 @@ As a researcher, I often know when a paper is due. I rarely know what I’ll be 
 I wanted a place to plan my day without scheduling every hour of it. So I made **Today**.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/anthonyche/today-mac/main/docs/demo.gif?story=figure-3" width="688" alt="A paper is due Friday. A minute before a call, I spot a spike in Figure 3 and leave a note to check for duplicate rides. On Wednesday the note is still under the paper, with two days left.">
+  <img src="https://raw.githubusercontent.com/anthonyche/today-mac/main/docs/demo.gif?story=slide-6" width="688" alt="Before a 2 pm call, I leave a note under Finish the slides to add the demo link on slide 6. On Wednesday the note is still there, with two days left until Friday.">
 </p>
 
-**Give the call a time, the paper a deadline, and the errand just a name.** Press <kbd>⌥ Space</kbd> to bring up your list over your work. Press it again to tuck it away.
+**Give the call a time, the slides a deadline, and the errand just a name.** Press <kbd>⌥ Space</kbd> to bring up your list over your work. Press it again to tuck it away.
 
 ## Where was I?
 
-A task called *Revise the paper* tells me what I was working on. The line underneath tells me where to start.
+Type `Finish the slides due Friday`. Before the call, select the task and press <kbd>⌘ R</kbd> to leave yourself a line.
 
-> **Revise the paper** · Due Friday<br>
-> ↳ Fig. 3 — check for duplicate rides at midnight.
+> **Finish the slides** · Due Friday<br>
+> ↳ Slide 6 — add the demo link.
 
-Select a task and press <kbd>⌘ R</kbd> to leave yourself a line. Move the work to tomorrow and the note comes with it. Friday stays Friday.
+Save with <kbd>⌘ Return</kbd>. Press <kbd>⌘ →</kbd> to move the task to tomorrow. The note comes with it. Friday stays Friday.
 
 ## On your Mac
 
