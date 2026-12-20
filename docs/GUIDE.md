@@ -48,7 +48,7 @@ Swift rules and the system time zone database handle parsing on your Mac. No lan
 
 Press **⌥ Space**, type `Submit paper due Jan 10 23:59 AoE` and press **Return**. In New York, the flag shows **Jan 11 · 06:59** and the days left. Move the paper to tomorrow and the deadline stays put.
 
-Give a subtask its own date with `Revise Figure 3 due next Friday`. Leave the other steps undated. The flag turns amber with three days left and red when overdue. Fold the steps or **Later** and the nearest approaching or overdue deadline still shows. Checking off an item hides its flag.
+Give a subtask its own date with `Check references due next Friday`. Leave the other steps undated. The flag turns amber with three days left and red when overdue. Fold the steps or **Later** and the nearest approaching or overdue deadline still shows. Checking off an item hides its flag.
 
 - Use **… → Set deadline…** on any task or subtask. Click the flag to edit or remove it.
 - Put the deadline last. In `Write the abstract tomorrow due Jan 10`, tomorrow is the day you plan to work on it. Jan 10 is the day it’s due. A deadline leaves **Now** and **Matrix** priorities alone.
@@ -73,10 +73,10 @@ Check off a task and it stays crossed out for a moment before moving to **Done**
 
 ## Pick up where you left off
 
-If a call interrupts your writing, select the task and press **⌘R** to leave yourself a line.
+If a call interrupts your work, select the task and press **⌘R** to leave yourself a line.
 
-> **Revise the paper**<br>
-> ↳ Fig. 3 — check for duplicate rides at midnight.
+> **Finish the slides**<br>
+> ↳ Slide 6 — add the demo link.
 
 Save with **⌘Return**. Press **⌘→** to move it to tomorrow. The note comes with it, right under the title, so you know where to start.
 
@@ -146,10 +146,10 @@ Today works offline. Tasks live in `~/Library/Application Support/Today/` as pla
 
 - [ ] Submit paper
   <!-- today: due=2027-01-10T23:59@AoE -->
-  > Check the outlier in Figure 3.
+  > Page 4 — check the last citation.
   - [x] Rerun the baseline
     <!-- today: due=2026-12-19 -->
-  - [ ] Revise Figure 3
+  - [ ] Check references
     <!-- today: due=2026-12-22 -->
   - [ ] Upload the final PDF
 ```
