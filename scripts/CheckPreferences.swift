@@ -95,6 +95,59 @@ struct CheckPreferences {
         checkPlanning(defaults)
         checkWindow(defaults)
         checkDeadlines(defaults)
+        checkNaturalInput(defaults)
+    }
+
+    static func checkNaturalInput(_ defaults: UserDefaults) {
+        let calendar = FakeCalendar()
+        let m = Model(book:nil,now:"2026-12-19",defaults:defaults,calendar:calendar)
+        m.localZone = { TimeZone(identifier:"America/New_York")! }
+        m.reference = { ISO8601DateFormatter().date(from:"2026-12-19T20:00:00Z")! }
+        m.input = "Submit paper due Friday"
+        m.add()
+        let paper = m.todayEntries[0]
+        precondition(paper.title == "Submit paper" && paper.deadline?.day == "2026-12-25")
+        precondition(m.offer == nil && m.input.isEmpty)
+        m.beginStep(paper.id)
+        for text in ["Run experiments by Wed","Revise by EOD", "下周五下午三点半前交稿"] {
+            m.stepText = text
+            m.saveStep()
+            precondition(m.offer == nil && m.stepText.isEmpty)
+        }
+        let steps = m.todayEntries[0].subtasks
+        precondition(steps.map(\.title) == ["Run experiments","Revise","交稿"])
+        precondition(steps.compactMap(\.deadline).map(\.day) == ["2026-12-23","2026-12-19","2026-12-25"])
+        precondition(steps.last?.deadline?.time == "15:30" && m.todayEntries[0].time == nil)
+        m.beginStep(paper.id,editing:steps[0])
+        m.stepText = "Run experiments by noon on Thurs"
+        m.saveStep()
+        precondition(m.todayEntries[0].subtasks[0].deadline?.time == "12:00")
+        precondition(m.todayEntries[0].subtasks[0].deadline?.day == "2026-12-24")
+        precondition(m.todayEntries[0].deadline == paper.deadline && m.offer == nil)
+        m.edit(m.todayEntries[0])
+        m.draft.title = "Submit paper due Fri 11:59 p.m. AoE"
+        m.saveEdit()
+        precondition(m.todayEntries[0].deadline?.aoe == true && m.todayEntries[0].deadline?.time == "23:59")
+        precondition(m.offer == nil && calendar.requests == 0)
+        print("PASS  Natural deadlines on new and edited tasks and steps without Calendar prompts")
+
+        m.beginStep(paper.id)
+        m.stepText = "Call Jo Fri at noon UK time due Friday 23:59 AoE"
+        m.saveStep()
+        let step = m.todayEntries[0].subtasks.last!
+        precondition(m.offer?.title == "Call Jo" && m.offer?.moment.time == "07:00")
+        precondition(m.offer?.moment.day == "2026-12-25" && step.deadline?.aoe == true)
+        precondition(step.title.contains("2026-12-25") && !step.title.contains("due"))
+        m.skipCalendar()
+        m.reference = { ISO8601DateFormatter().date(from:"2027-01-03T12:00:00Z")! }
+        m.offerStepCalendar(step,under:paper.id)
+        precondition(m.offer?.moment.day == "2026-12-25" && calendar.requests == 0)
+        m.skipCalendar()
+        let saved = m.plan
+        m.input = "Discuss due Friday afternoon"
+        m.add()
+        precondition(m.plan == saved && !m.input.isEmpty && m.offer == nil)
+        print("PASS  Timed steps keep their date on reopening and ambiguous input preserves drafts")
     }
 
     static func checkDeadlines(_ defaults: UserDefaults) {

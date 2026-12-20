@@ -22,6 +22,11 @@ struct Check {
     static func main() throws {
         let t = TodayTests()
         let tests: [(String, () throws -> Void)] = [
+            ("Weekdays, abbreviations and source-zone rollover", t.testWeekdayDeadlines),
+            ("Deadlines, end of day and clock order", t.testCutoffWordOrder),
+            ("Relative dates, ordinal and day-first dates", t.testRelativeAndWrittenDates),
+            ("Chinese weekdays, clocks and deadlines", t.testChinesePhrases),
+            ("Literal titles and conflicting dates", t.testLiteralAndInvalidPhrases),
             ("Deadlines in English and Chinese", t.testDeadlineCapture),
             ("AoE, year boundaries and local conversion", t.testAnywhereOnEarth),
             ("Countdowns, DST and overdue states", t.testDeadlineBoundaries),
