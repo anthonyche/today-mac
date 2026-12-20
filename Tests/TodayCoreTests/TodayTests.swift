@@ -15,6 +15,128 @@ final class TodayTests: TestCase {
 
     func capture(_ s:String) -> Capture? { Capture(s,on:now,today:now) }
 
+    func testWeekdayDeadlines() throws {
+        let fri = "2026-12-25"
+        for hint in ["due Friday","due fri.","DUE FRI", "due: Friday","due on Fri", "due by Friday",
+                     "due this Friday","by Friday","deadline: Fri","DDL Fri","due next Fri"] {
+            let v = capture("Send " + hint)!
+            XCTAssertNil(v.issue)
+            XCTAssertEqual(v.entry.title,"Send")
+            XCTAssertEqual(v.entry.deadline?.day,fri)
+            XCTAssertEqual(v.day,now)
+            XCTAssertNil(v.moment)
+        }
+        let sameDay = Capture("Send due Friday",on:"2026-12-28",today:fri)!
+        XCTAssertEqual(sameDay.day,"2026-12-28")
+        XCTAssertEqual(sameDay.entry.deadline?.day,fri)
+        XCTAssertEqual(Capture("Send due next Friday",on:fri,today:fri)?.entry.deadline?.day,"2027-01-01")
+        for (i,name) in ["Sat","Sun","Mon","Tues","Wed","Thurs","Fri"].enumerated() {
+            XCTAssertEqual(capture("Read by " + name)?.entry.deadline?.day,Day.offset(now,i))
+        }
+        let aoe = ny("Send due Fri, 11:59 p.m. AoE",at:"2026-12-19T09:00:00Z")
+        XCTAssertEqual(aoe.entry.deadline,try Deadline(day:old,time:"23:59",aoe:true))
+        XCTAssertNil(aoe.moment)
+        XCTAssertEqual(ny("Call Sunday 2pm UK time",at:"2026-12-20T02:00:00Z").day,"2026-12-20")
+    }
+
+    func testCutoffWordOrder() throws {
+        for suffix in ["due Friday at 5 pm", "by Fri 17:00", "due Fri by 5 p.m.", "Friday by 5pm",
+                       "by 5pm Friday", "by 5 pm on Friday", "due 5pm on Fri"] {
+            let v = ny("Review " + suffix)
+            XCTAssertEqual(v.entry.title,"Review")
+            XCTAssertEqual(v.entry.deadline,try Deadline(day:"2026-12-25",time:"17:00"))
+            XCTAssertNil(v.moment)
+            XCTAssertNil(v.entry.time)
+        }
+        for hint in ["due tonight","due EOD","by end of day","by the end of the day"] {
+            let v = capture("Read " + hint)!
+            XCTAssertEqual(v.entry.deadline,try Deadline(day:now))
+            XCTAssertNil(v.moment)
+        }
+        XCTAssertEqual(capture("Read by EOD Friday")?.entry.deadline?.day,"2026-12-25")
+        XCTAssertEqual(capture("Read Friday by EOD")?.entry.deadline?.day,"2026-12-25")
+        XCTAssertEqual(capture("Read due at noon")?.entry.deadline?.time,"12:00")
+        XCTAssertEqual(capture("Read tomorrow by noon")?.entry.deadline?.day,"2026-12-20")
+        let both = ny("Call Jo on Fri at 3 p.m. UK time due Friday 23:59 AoE https://zoom.us/j/123456789")
+        XCTAssertNil(both.issue)
+        XCTAssertEqual(both.day,"2026-12-25")
+        XCTAssertEqual(both.entry.time,"10:00")
+        XCTAssertEqual(both.entry.meeting.title,"Call Jo")
+        XCTAssertEqual(both.entry.meeting.links.count,1)
+        XCTAssertEqual(both.entry.deadline,try Deadline(day:"2026-12-25",time:"23:59",aoe:true))
+    }
+
+    func testRelativeAndWrittenDates() throws {
+        for (hint,day) in [("in 3 days","2026-12-22"),("in a week","2026-12-26"),
+                           ("in two weeks","2027-01-02"),("tmrw","2026-12-20"),
+                           ("day after tomorrow","2026-12-21"),("Jan 10th, 2027","2027-01-10"),
+                           ("10 Jan","2027-01-10"),("1st Feb 2027","2027-02-01"),
+                           ("February 29th","2028-02-29")] {
+            let v = capture("Write due " + hint)!
+            XCTAssertEqual(v.entry.deadline?.day,day)
+            XCTAssertNil(v.issue)
+            let work = capture("Write " + hint)!
+            XCTAssertEqual(work.day,day)
+            XCTAssertEqual(work.entry.title,"Write")
+            XCTAssertNil(work.entry.deadline)
+        }
+        XCTAssertEqual(capture("Write on Friday")?.day,"2026-12-25")
+        XCTAssertEqual(capture("Write tomorrow due Fri")?.day,"2026-12-20")
+        XCTAssertEqual(ny("Call Jo at noon on Fri").entry.time,"12:00")
+        XCTAssertEqual(ny("Call Jo at noon on Fri").day,"2026-12-25")
+        XCTAssertEqual(ny("Call Jo at noon UK time").entry.time,"07:00")
+        XCTAssertEqual(ny("Call Jo 3 p.m. on Fri").day,"2026-12-25")
+    }
+
+    func testChinesePhrases() throws {
+        let tuesday = "2027-01-12"
+        for (hint,day) in [("周五截止","2027-01-15"),("截止星期五","2027-01-15"),("下周五截止","2027-01-22"),
+                           ("截止到下星期五","2027-01-22"),("本周一截止","2027-01-11"),
+                           ("这周日截止","2027-01-17"),("三天后截止","2027-01-15"),("两周后截止","2027-01-26")] {
+            let v = Capture("交稿" + hint,on:tuesday,today:tuesday)!
+            XCTAssertNil(v.issue)
+            XCTAssertEqual(v.entry.title,"交稿")
+            XCTAssertEqual(v.entry.deadline?.day,day)
+        }
+        for text in ["交稿下周五下午三点半截止","交稿 截止时间：下周五下午3点30分","下周五下午三点半前交稿","交稿 周五15：30之前"] {
+            let v = capture(text)!
+            XCTAssertEqual(v.entry.title,"交稿")
+            XCTAssertEqual(v.entry.deadline,try Deadline(day:"2026-12-25",time:"15:30"))
+            XCTAssertNil(v.moment)
+        }
+        XCTAssertEqual(capture("写摘要 明天 1月10号截止")?.day,"2026-12-20")
+        XCTAssertEqual(capture("交稿1月10号晚上11点59分截止")?.entry.deadline?.time,"23:59")
+        XCTAssertEqual(capture("周五中午前交稿")?.entry.deadline?.time,"12:00")
+        XCTAssertEqual(capture("周五开会")?.day,"2026-12-25")
+        XCTAssertEqual(capture("3天后交稿")?.entry.title,"交稿")
+        XCTAssertEqual(capture("明天上午9点开会")?.entry.title,"开会")
+        XCTAssertEqual(ny("开会周五下午三点半").entry.time,"15:30")
+        XCTAssertEqual(ny("开会明天英国时间下午三点").entry.time,"10:00")
+    }
+
+    func testLiteralAndInvalidPhrases() {
+        for title in ["Do due diligence", "Reschedule due to rain","Prepare for Black Friday",
+                      "Pay by credit card", "Stand by me", "Book by May","Review by 2 people",
+                      "Walk by the river", "Sort by this column","Read High Noon","Prepare for noon seminar",
+                      "Friday afternoon","Review the deadline","Fix the weekly report"] {
+            let v = capture(title)!
+            XCTAssertNil(v.issue)
+            XCTAssertEqual(v.entry.title,title)
+            XCTAssertNil(v.entry.deadline)
+            XCTAssertNil(v.moment)
+            XCTAssertEqual(v.day,now)
+        }
+        XCTAssertEqual(capture("Review the deadline tomorrow")?.entry.title,"Review the deadline")
+        XCTAssertEqual(capture(#"\Title by Friday"#)?.entry.title,"Title by Friday")
+        for title in ["Submit due Fri 25:60","Read due Apr 31st","Read due Jan 12nd",
+                      "Review due Friday afternoon","Read due in 10000000000000000000 weeks",
+                      "Read due Friday due Saturday","Read by Friday due tomorrow",
+                      "Call on 31 April at noon","交稿周五下午3点80分截止","Read due Friday 3pm EOD"] {
+            XCTAssertTrue(capture(title)!.issue != nil)
+            XCTAssertNil(capture(title)!.moment)
+        }
+    }
+
     func testDeadlineCapture() throws {
         let d = try Deadline(day:"2027-01-10")
         for title in ["Paper due Jan 10","Paper due January 10, 2027","Paper due 2027-01-10",
