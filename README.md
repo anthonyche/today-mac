@@ -7,7 +7,7 @@ As a researcher, I often know when a paper is due. I rarely know what I’ll be 
 I wanted a place to plan my day without scheduling every hour of it. So I made **Today**.
 
 <p align="center">
-  <img src="docs/demo.gif?story=figure-3" width="688" alt="A paper is due Friday. A minute before a call, I spot a spike in Figure 3 and leave a note to check for duplicate rides. On Wednesday the note is still under the paper, with two days left.">
+  <img src="https://raw.githubusercontent.com/anthonyche/today-mac/main/docs/demo.gif?story=figure-3" width="688" alt="A paper is due Friday. A minute before a call, I spot a spike in Figure 3 and leave a note to check for duplicate rides. On Wednesday the note is still under the paper, with two days left.">
 </p>
 
 **Give the call a time, the paper a deadline, and the errand just a name.** Press <kbd>⌥ Space</kbd> to bring up your list over your work. Press it again to tuck it away.

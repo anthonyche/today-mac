@@ -7,7 +7,7 @@
 我想安排好今天要做的事，又不想把每个小时都排满。于是我做了 **Today**。
 
 <p align="center">
-  <img src="docs/demo.gif?story=figure-3" width="688" alt="论文周五截稿。离通话还有一分钟，我发现图 3 的午夜数据有个尖峰，随手记下要检查重复记录。周三再打开时，备注还在，离截稿还有两天。">
+  <img src="https://raw.githubusercontent.com/anthonyche/today-mac/main/docs/demo.gif?story=figure-3" width="688" alt="论文周五截稿。离通话还有一分钟，我发现图 3 的午夜数据有个尖峰，随手记下要检查重复记录。周三再打开时，备注还在，离截稿还有两天。">
 </p>
 
 **电话约在两点，论文周五截稿。至于还书，记下来就好。** 在任何窗口按 <kbd>⌥ 空格</kbd> 唤出清单，再按一次就收起来。
