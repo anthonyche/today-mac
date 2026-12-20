@@ -7,7 +7,7 @@ As a researcher, I often know when a paper is due. I rarely know what I’ll be 
 I wanted a place to plan my day without scheduling every hour of it. So I made **Today**.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/anthonyche/today-mac/5c8002a2f083e887aa0ebe3143667df3e7f14e85/docs/demo.gif" width="688" alt="Before a 2 pm call, I leave myself a note about the slides due Friday. When I move the task to Wednesday, the note comes with it. Slide 6 — add the demo link.">
+  <img src="https://raw.githubusercontent.com/anthonyche/today-mac/0023b1400055cee686306c710db099c289fe23da/docs/demo.gif" width="688" alt="With 15 minutes before a call, I switch from List to Matrix. I drag the books and slides into different quadrants, then start the slides. On Wednesday my note takes me back to slide 6. The deadline is still Friday.">
 </p>
 
 **Give the call a time, the slides a deadline, and the errand just a name.** Press <kbd>⌥ Space</kbd> to bring up your list over your work. Press it again to tuck it away.

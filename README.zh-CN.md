@@ -7,7 +7,7 @@
 我想安排好今天要做的事，又不想把每个小时都排满。于是我做了 **Today**。
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/anthonyche/today-mac/5c8002a2f083e887aa0ebe3143667df3e7f14e85/docs/demo.gif" width="688" alt="两点开会前，我在「做完幻灯片」下面记了一句「第 6 页加上演示链接」。周三打开清单，备注还在，离周五交稿还有两天。">
+  <img src="https://raw.githubusercontent.com/anthonyche/today-mac/0023b1400055cee686306c710db099c289fe23da/docs/demo.gif" width="688" alt="离两点开会还有 15 分钟，我从 List 切到 Matrix，把还书和做幻灯片拖进不同象限，决定先做幻灯片。周三按备注接着做第 6 页，截止日还是周五。">
 </p>
 
 **两点开会，周五交幻灯片。至于还书，记下来就好。** 在任何窗口按 <kbd>⌥ 空格</kbd> 唤出清单，再按一次就收起来。
