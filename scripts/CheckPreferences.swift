@@ -94,6 +94,77 @@ struct CheckPreferences {
         checkMeetings(defaults)
         checkPlanning(defaults)
         checkWindow(defaults)
+        checkDeadlines(defaults)
+    }
+
+    static func checkDeadlines(_ defaults: UserDefaults) {
+        let calendar = FakeCalendar()
+        let m = Model(book:nil,now:"2026-12-19",defaults:defaults,calendar:calendar)
+        m.localZone = { TimeZone(identifier:"America/New_York")! }
+        m.reference = { ISO8601DateFormatter().date(from:"2026-12-19T20:00:00Z")! }
+        m.input = "Submit paper due Jan 10 23:59 AoE"
+        m.add()
+        let task = m.todayEntries[0]
+        let id = task.id
+        precondition(m.offer == nil && task.time == nil && task.title == "Submit paper")
+        precondition(m.status(task.deadline!)?.label == "Jan 11 · 06:59 · 23 days left")
+        m.toggleNow(id)
+        m.beginStep(id)
+        m.stepText = "Revise Figure 3 due tomorrow"
+        m.saveStep()
+        let first = m.todayEntries[0].subtasks[0]
+        precondition(first.title == "Revise Figure 3" && first.deadline?.day == "2026-12-20")
+        precondition(m.offer == nil && calendar.requests == 0)
+        m.beginStep(id,editing:first)
+        m.stepText = "Rerun baseline"
+        m.saveStep()
+        precondition(m.todayEntries[0].subtasks[0].deadline == first.deadline)
+        m.editDeadline(m.todayEntries[0],step:m.todayEntries[0].subtasks[0])
+        m.deadlineDraft.aoe = true
+        m.deadlineDraft.clock = "23:59"
+        m.saveDeadline()
+        let updated = m.todayEntries[0]
+        precondition(updated.deadline == task.deadline && updated.isNow)
+        precondition(m.status(updated.subtasks[0].deadline!)?.localDay == "2026-12-21")
+        m.editDeadline(updated)
+        precondition(m.deadlineDraft.clock == "23:59" && m.deadlineDraft.aoe)
+        m.saveDeadline(remove:true)
+        precondition(m.todayEntries[0].deadline == nil && m.todayEntries[0].subtasks == updated.subtasks)
+        m.undo()
+        precondition(m.todayEntries[0].deadline == updated.deadline)
+        print("PASS  Independent task and subtask deadlines, rename, edit, remove and undo")
+
+        m.move(id,to:Day.later)
+        precondition(m.laterDeadline?.days == 2 && m.later[0].deadline == task.deadline)
+        m.changeStep(id,first.id)
+        precondition(m.laterDeadline == nil)
+        m.changeStep(id,first.id)
+        m.move(id,to:m.today)
+        m.editDeadline(m.todayEntries[0],step:m.todayEntries[0].subtasks[0])
+        m.plan.change(id) { $0.subtasks[0].deadline = nil }
+        m.saveDeadline()
+        precondition(m.mode == .deadline && m.todayEntries[0].subtasks[0].deadline == nil)
+        m.closeDeadline()
+        m.edit(m.todayEntries[0],field:.note)
+        m.draft.note = "Check the outlier in Figure 3."
+        m.saveEdit()
+        precondition(m.todayEntries[0].deadline == task.deadline)
+        print("PASS  Later, completion, changed deadlines and pickup notes")
+
+        m.input = "Call Jo at 3 pm UK time due Jan 10 23:59 AoE https://zoom.us/j/123456789"
+        m.add()
+        precondition(m.offer?.moment.time == "10:00" && m.offer?.title == "Call Jo")
+        precondition(m.todayEntries.last?.deadline == task.deadline && m.offer?.links.count == 1)
+        m.skipCalendar()
+        m.beginStep(id)
+        m.stepText = "Check results at 3 pm UK time due Jan 10 23:59 AoE"
+        m.saveStep()
+        precondition(m.offer?.moment.time == "10:00" && m.offer?.title == "Check results")
+        precondition(m.todayEntries[0].subtasks.last?.deadline == task.deadline && calendar.requests == 0)
+        m.skipCalendar()
+        m.offerStepCalendar(m.todayEntries[0].subtasks.last!,under:id)
+        precondition(m.offer?.moment.time == "10:00" && calendar.requests == 0 && calendar.saved.isEmpty)
+        print("PASS  Only scheduled clocks produce Calendar offers, with independent deadlines and links")
     }
 
     static func checkWindow(_ defaults: UserDefaults) {

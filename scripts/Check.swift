@@ -22,6 +22,10 @@ struct Check {
     static func main() throws {
         let t = TodayTests()
         let tests: [(String, () throws -> Void)] = [
+            ("Deadlines in English and Chinese", t.testDeadlineCapture),
+            ("AoE, year boundaries and local conversion", t.testAnywhereOnEarth),
+            ("Countdowns, DST and overdue states", t.testDeadlineBoundaries),
+            ("Task and step deadlines in Markdown", t.testDeadlineNotebook),
             ("Priority metadata, reload and export", t.testPriorityMetadata),
             ("Hand-edited priority fields", t.testEditedPriorities),
             ("Focus across dates", t.testFocusAcrossDates),
