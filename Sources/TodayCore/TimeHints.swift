@@ -88,30 +88,13 @@ public struct Capture {
     private static let identifiers = Dictionary(uniqueKeysWithValues:TimeZone.knownTimeZoneIdentifiers.map { ($0.lowercased(),$0) })
 
     static func clock(_ word: String) -> String? {
+        if word == "noon" { return "12:00" }
         if let t = Day.time(word) { return t }
         guard word.hasSuffix("am") || word.hasSuffix("pm") else { return nil }
         let hour = String(word.dropLast(2))
         guard let t = Day.time(hour.contains(":") ? hour : hour + ":00"),
               let h = Int(t.prefix(2)), (1...12).contains(h) else { return nil }
         return String(format:"%02d",h % 12 + (word.hasSuffix("pm") ? 12 : 0)) + t.dropFirst(2)
-    }
-
-    private static func dateHint(_ words: inout [String], today: String, allowEmpty: Bool) -> String? {
-        guard let last = words.last?.lowercased(), allowEmpty || words.count > 1 else { return nil }
-        let weekdays = ["sunday","monday","tuesday","wednesday","thursday","friday","saturday"]
-        let shifts = ["today":0, "今天":0, "tomorrow":1, "明天":1, "后天":2]
-        var destination: String
-        if let shift = shifts[last] { destination = Day.offset(today,shift) }
-        else if last == "later" || last == "以后" { destination = Day.later }
-        else if let idx = weekdays.firstIndex(of:last), words.count >= (allowEmpty ? 2 : 3),
-                words[words.count-2].lowercased() == "next", let d = Day.date(today) {
-            let distance = (idx + 1 - Day.calendar.component(.weekday,from:d) + 7) % 7
-            destination = Day.offset(today,distance == 0 ? 7 : distance)
-            words.removeLast()
-        } else if Day.date(last) != nil { destination = last }
-        else { return nil }
-        words.removeLast()
-        return destination
     }
 
     // A timezone must touch a clock. Plain titles and escaped text stay literal.
@@ -138,15 +121,24 @@ public struct Capture {
             } catch { issue = error.localizedDescription; return }
         }
         let meeting = MeetingText(original)
-        let spaced = meeting.title
+        let normalized: String
+        do { normalized = try DatePhrase.clocks(meeting.title) }
+        catch { issue = error.localizedDescription; return }
+        let spaced = DatePhrase.separateChineseDay(normalized
             .replacingOccurrences(of:#"(英国时间|伦敦时间|美东时间|美西时间|北京时间|中国时间)"#,with:" $1 ",options:.regularExpression)
             .replacingOccurrences(of:#"(?i)\btime\s+at\s+(?=\d)"#,with:"time ",options:.regularExpression)
-            .replacingOccurrences(of:#"(?i)(\d)\s+(am|pm)\b"#,with:"$1$2",options:.regularExpression)
+        )
         var words = spaced.split(whereSeparator:\.isWhitespace).map(String.init)
         var source: TimeZone?
         var clock: String?
         let lower = words.map { $0.lowercased() }
-        let clocks = lower.indices.filter { Self.clock(lower[$0]) != nil }
+        let clocks = lower.indices.filter { i in
+            guard Self.clock(lower[i]) != nil else { return false }
+            if lower[i] != "noon" { return true }
+            if i > 0 && ["around","before","after","until","high"].contains(lower[i-1]) { return false }
+            return i == lower.count-1 || (i > 0 && lower[i-1] == "at") ||
+                (i+1 < lower.count && (Self.zones[lower[i+1]] != nil || DatePhrase.looksLikeDay(lower[i+1])))
+        }
         if let i = clocks.last, words.count > 1 || !meeting.links.isEmpty {
             var range = i..<(i+1)
             let unknown = "Use a time zone like UK time, ET or Asia/Shanghai."
@@ -178,12 +170,16 @@ public struct Capture {
             }
             var trailing = Array(words[range.upperBound...])
             let base = source.flatMap { z in reference.map { Moment.dayKey($0,in:z) } } ?? today
-            let dateAfter = Self.dateHint(&trailing,today:base,allowEmpty:true)
+            let dateAfter: String?
+            do { dateAfter = try DatePhrase.takeDay(&trailing,from:base,allowEmpty:true) }
+            catch { issue = "Check the date."; return }
             if range.lowerBound > 0 && lower[range.lowerBound-1] == "at" {
                 range = (range.lowerBound-1)..<range.upperBound
             }
             var before = Array(words[..<range.lowerBound])
-            let dateBefore = Self.dateHint(&before,today:base,allowEmpty:true)
+            let dateBefore: String?
+            do { dateBefore = try DatePhrase.takeDay(&before,from:base,allowEmpty:true) }
+            catch { issue = "Check the date."; return }
             if source != nil || trailing.isEmpty || before.isEmpty || clocks.count == 1 {
                 guard clocks.count == 1, dateAfter == nil || dateBefore == nil else {
                     issue = "Use one date and time per task, or start with \\ for plain text."
@@ -210,8 +206,15 @@ public struct Capture {
             }
         }
         guard let clock else {
-            var plain = meeting.title.split(whereSeparator:\.isWhitespace).map(String.init)
-            day = Self.dateHint(&plain,today:today,allowEmpty:!meeting.links.isEmpty) ?? page
+            var plain = DatePhrase.separateChineseDay(meeting.title).split(whereSeparator:\.isWhitespace).map(String.init)
+            do {
+                if let value = try DatePhrase.takeDay(&plain,from:today,allowEmpty:!meeting.links.isEmpty) {
+                    day = value
+                } else if let (value,rest) = try DatePhrase.leadingChineseDay(meeting.title,from:today) {
+                    day = value
+                    plain = [rest]
+                } else { return }
+            } catch { issue = "Check the date."; return }
             entry.title = meeting.attachingLinks(to:plain.joined(separator:" "))
             return
         }

@@ -82,87 +82,136 @@ public struct Deadline: Equatable {
         case format, multiple, missingTitle
         public var errorDescription: String? {
             switch self {
-            case .format: return "Check the deadline. Try “due Jan 10” or “due 2027-01-10 23:59 AoE”."
+            case .format: return "Check the deadline. Use “due Friday” or “due Jan 10 23:59 AoE”. Start with \\ for plain text."
             case .multiple: return "Use one deadline per task."
             case .missingTitle: return "Include a task title before the deadline."
             }
         }
     }
 
-    private static let months = ["january","february","march","april","may","june","july","august",
-                                 "september","october","november","december"]
-    private static let weekdays = ["sunday","monday","tuesday","wednesday","thursday","friday","saturday"]
+    // Only terminal date clauses. "Due diligence", "due to rain" and
+    // "by email" must remain ordinary titles.
+    private static let marker = try! NSRegularExpression(pattern:
+        #"(?i)(?:^|\s)(due|deadline|ddl|by)(?:\s*[:：]\s*|\s+)|(?:截至|截止)(?:日期|时间)?(?:到|于)?[：:]?\s*(?=.)"#)
+    private static let suffix = try! NSRegularExpression(pattern:
+        #"(?i)(?:[0-9]{4}-[0-9]{2}-[0-9]{2}|"# + DatePhrase.cnDay +
+        #")\s*(?:(?:[0-9]{1,2}:[0-9]{2}|[0-9]{1,2}(?::[0-9]{2})?\s*[ap]m)\s*)?(?:aoe\s*)?(?:截止|截至)[。.]?$"#)
 
-    private static func parseDay(_ input: String, from base: String) throws -> String {
-        guard let anchor = Day.date(base), let year = Int(base.prefix(4)) else { throw InputError.format }
-        if Day.date(input) != nil { return input }
-        if ["today","今天"].contains(input) { return base }
-        if ["tomorrow","明天"].contains(input) { return Day.offset(base,1) }
-        if input == "后天" { return Day.offset(base,2) }
-        if input.hasPrefix("next "), let i = weekdays.firstIndex(of:String(input.dropFirst(5))) {
-            let gap = (i + 1 - Day.calendar.component(.weekday,from:anchor) + 7) % 7
-            return Day.offset(base,gap == 0 ? 7 : gap)
-        }
-
-        let parts = input.split(separator:" ").map(String.init)
-        let month: Int, number: Int, explicit: Int?
-        if let m = months.firstIndex(where:{ $0 == parts.first || String($0.prefix(3)) == parts.first }),
-           (2...3).contains(parts.count), let d = Int(parts[1]), parts[1].count <= 2 {
-            month = m + 1
-            number = d
-            explicit = parts.count == 3 ? Int(parts[2]) : nil
-            if parts.count == 3 && (parts[2].count != 4 || explicit == nil) { throw InputError.format }
-        } else if input.range(of:#"^([0-9]{4}年)?[0-9]{1,2}月[0-9]{1,2}日?$"#,options:.regularExpression) != nil {
-            let values = input.split(whereSeparator:{ !$0.isNumber }).compactMap { Int($0) }
-            explicit = values.count == 3 ? values[0] : nil
-            month = values[values.count-2]
-            number = values[values.count-1]
-        } else { throw InputError.format }
-        // A missing year means the next occurrence, including leap days.
-        for y in (explicit ?? year)...(explicit ?? (year+8)) where (1...9999).contains(y) {
-            let key = String(format:"%04d-%02d-%02d",y,month,number)
-            if (explicit != nil || key >= base), Day.date(key) != nil { return key }
-        }
-        throw InputError.format
+    private static let beforeClock = try! NSRegularExpression(pattern:
+        "(?:" + DatePhrase.cnDay + #")?\s*(?:[0-9]{1,2}:[0-9]{2})\s*(?:之)?前"#)
+    private static func normalizeEnd(_ tail: String) -> String {
+        tail.replacingOccurrences(of:#"(?i)\b(?:the\s+)?end\s+of\s+(?:the\s+)?day\b"#,
+                                  with:"eod",options:.regularExpression)
     }
 
-    // Parse only an explicit deadline clause. Leave ordinary dates, meeting
-    // times and phrases such as "due diligence" to the existing capture path.
-    public static func extract(_ raw: String, today: String, localZone: TimeZone,
-                               reference: Date?) throws -> (title: String, deadline: Deadline)? {
-        guard !raw.hasPrefix("\\"), raw.localizedCaseInsensitiveContains("due") ||
-              raw.contains("截止") || raw.contains("截至") else { return nil }
-        let meeting = MeetingText(raw)
-        let text = meeting.title
-        let pattern = #"(?i)(?:^|\s)due\s+(?:by\s+)?(?=[0-9]|today\b|tomorrow\b|next\b|jan(?:uary)?\b|feb(?:ruary)?\b|mar(?:ch)?\b|apr(?:il)?\b|may\b|jun(?:e)?\b|jul(?:y)?\b|aug(?:ust)?\b|sep(?:tember)?\b|oct(?:ober)?\b|nov(?:ember)?\b|dec(?:ember)?\b|今天|明天|后天)|(?:截止|截至)(?:日期)?[：:]?\s*(?=[0-9]|今天|明天|后天)"#
-        let title: String, tail: String
-        if let r = text.range(of:pattern,options:.regularExpression) {
-            title = String(text[..<r.lowerBound])
-            tail = String(text[r.upperBound...])
-            if tail.range(of:pattern,options:.regularExpression) != nil { throw InputError.multiple }
-        } else if let r = text.range(of:#"(?i)(?:[0-9]{4}-[0-9]{2}-[0-9]{2}|(?:[0-9]{4}年)?[0-9]{1,2}月[0-9]{1,2}日?|今天|明天|后天)\s*(?:(?:[0-9]{1,2}:[0-9]{2})\s*)?(?:aoe\s*)?截止$"#,options:.regularExpression) {
-            title = String(text[..<r.lowerBound])
-            tail = String(text[r].dropLast(2))
-        } else { return nil }
-        let clean = meeting.attachingLinks(to:title.trimmingCharacters(in:.whitespaces))
-        guard !clean.isEmpty else { throw InputError.missingTitle }
-        var words = tail.lowercased().replacingOccurrences(of:",",with:" ")
-            .replacingOccurrences(of:#"(\d)\s+(am|pm)\b"#,with:"$1$2",options:.regularExpression)
-            .replacingOccurrences(of:#"(?<=日)(?=\d{1,2}:)"#,with:" ",options:.regularExpression)
-            .replacingOccurrences(of:#"(?<=[0-9日])aoe\b"#,with:" aoe",options:.regularExpression)
-            .split(whereSeparator:\.isWhitespace).map(String.init)
-        let aoe = words.last == "aoe"
-        if aoe { words.removeLast() }
-        var time: String?
-        if let last = words.last, let clock = Capture.clock(last) {
-            time = clock
-            words.removeLast()
-            if words.last == "at" { words.removeLast() }
-        }
+    private static func parse(_ tail: String, today: String, localZone: TimeZone,
+                              reference: Date?) throws -> Deadline {
+        let normalized = try DatePhrase.clocks(tail)
+            .replacingOccurrences(of:#"(?i)(?<=[0-9日号])aoe\b"#,with:" aoe",options:.regularExpression)
+        var parts = DatePhrase.separateChineseDay(normalized).split(whereSeparator:\.isWhitespace)
+            .map { DatePhrase.clean(String($0)) }
+        let aoe = parts.last == "aoe"
+        if aoe { parts.removeLast() }
+        if parts.first == "by" || parts.first == "on" || parts.first == "at" { parts.removeFirst() }
         let base = aoe ? (reference.map { Moment.dayKey($0,in:anywhere) } ?? today) : today
-        let day = try parseDay(words.joined(separator:" "),from:base)
+        let endOfDay = parts.last == "eod" || parts.first == "eod" || parts == ["tonight"]
+        if endOfDay {
+            if parts.first == "eod" { parts.removeFirst() } else { parts.removeLast() }
+        }
+
+        var time: String?
+        if let last = parts.last, let t = Capture.clock(last) {
+            parts.removeLast()
+            time = t
+            if parts.last == "at" || parts.last == "by" { parts.removeLast() }
+        } else if let first = parts.first, let t = Capture.clock(first) {
+            parts.removeFirst()
+            time = t
+        }
+        if parts.first == "on" { parts.removeFirst() }
+        guard !endOfDay || time == nil else { throw InputError.format }
+        let day: String
+        if parts.isEmpty && (endOfDay || time != nil) { day = base }
+        else if let value = try DatePhrase.resolve(parts.joined(separator:" "),from:base) { day = value }
+        else { throw InputError.format }
         let result = try Deadline(day:day,time:time,aoe:aoe)
         if let time { _ = try Moment.resolve(day:day,time:time,in:aoe ? anywhere : localZone) }
-        return (clean,result)
+        return result
+    }
+
+    public static func extract(_ raw: String, today: String, localZone: TimeZone,
+                               reference: Date?) throws -> (title: String, deadline: Deadline)? {
+        guard !raw.hasPrefix("\\"), raw.range(of:#"(?i)\b(?:due|ddl|deadline|by)\b|截止|截至"#,
+                                               options:.regularExpression) != nil || raw.contains("前") else { return nil }
+        let meeting = MeetingText(raw)
+        let text = meeting.title
+        func finish(_ title: String, _ deadline: Deadline) throws -> (String, Deadline) {
+            let clean = meeting.attachingLinks(to:title.trimmingCharacters(in:.whitespaces))
+            guard !clean.isEmpty else { throw InputError.missingTitle }
+            return (clean,deadline)
+        }
+        let matches = marker.matches(in:text,range:NSRange(text.startIndex...,in:text))
+        for (i,match) in matches.enumerated() {
+            guard let r = Range(match.range,in:text) else { continue }
+            let cue = Range(match.range(at:1),in:text).map { text[$0].lowercased() }
+            let by = cue == "by"
+            if cue == "deadline", !text[r].contains(":"), !text[r].contains("："),
+               let word = text[..<r.lowerBound].split(whereSeparator:\.isWhitespace).last,
+               ["the","a","my","our","that","your","new"].contains(word.lowercased()) { continue }
+            let tail = normalizeEnd(String(text[r.upperBound...]))
+            var words = try DatePhrase.clocks(tail).split(whereSeparator:\.isWhitespace).map { DatePhrase.clean(String($0)) }
+            if words.first == "by" || words.first == "on" || words.first == "at" { words.removeFirst() }
+            guard let first = words.first else { continue }
+            let startsWithClock = Capture.clock(first) != nil
+            let end = ["eod","tonight"].contains(first)
+            guard startsWithClock || end || DatePhrase.looksLikeDay(first) else { continue }
+            if ["the","day"].contains(first) && !words.contains("tomorrow") { continue }
+            if first == "in" && !words.contains(where:{ ["days","day","weeks","week"].contains($0) }) { continue }
+            if by && !startsWithClock && !end && !DatePhrase.startsNamedDate(words) { continue }
+            if matches.dropFirst(i+1).contains(where: { item in
+                guard let key = Range(item.range(at:1),in:text) else { return true }
+                return text[key].lowercased() != "by"
+            }) { throw InputError.multiple }
+            var title = String(text[..<r.lowerBound])
+            var dateText = tail
+            // "Friday by 5pm" and "by 5pm Friday" describe the same cutoff.
+            if by && (startsWithClock || end) {
+                let aoe = words.last == "aoe"
+                if aoe { words.removeLast() }
+                if words.count == 1 {
+                    let base = aoe ? (reference.map { Moment.dayKey($0,in:anywhere) } ?? today) : today
+                    var before = title.split(whereSeparator:\.isWhitespace).map(String.init)
+                    if let day = try DatePhrase.takeDay(&before,from:base,allowEmpty:true),
+                       day != Day.later, !before.isEmpty {
+                        dateText = day + " " + tail
+                        title = before.joined(separator:" ")
+                    }
+                }
+            }
+            return try finish(title,parse(dateText,today:today,localZone:localZone,reference:reference))
+        }
+
+        if text.contains("前") {
+            let normalized = try DatePhrase.clocks(text)
+            if let match = beforeClock.firstMatch(in:normalized,range:NSRange(normalized.startIndex...,in:normalized)),
+               let r = Range(match.range,in:normalized) {
+                let head = normalized[..<r.lowerBound].trimmingCharacters(in:.whitespaces)
+                let rest = normalized[r.upperBound...].trimmingCharacters(in:.whitespaces)
+                if head.isEmpty || rest.isEmpty {
+                    let tail = String(normalized[r].dropLast(normalized[r].hasSuffix("之前") ? 2 : 1))
+                    return try finish(head + rest,parse(tail,today:today,localZone:localZone,reference:reference))
+                }
+            }
+        }
+        if text.hasSuffix("截止") || text.hasSuffix("截至") || text.hasSuffix("截止。") || text.hasSuffix("截止.") {
+            let normalized = try DatePhrase.clocks(text)
+            if let match = suffix.firstMatch(in:normalized,range:NSRange(normalized.startIndex...,in:normalized)),
+               let r = Range(match.range,in:normalized) {
+                let tail = String(normalized[r].trimmingCharacters(in:CharacterSet(charactersIn:".。")).dropLast(2))
+                return try finish(String(normalized[..<r.lowerBound]),
+                                  parse(tail,today:today,localZone:localZone,reference:reference))
+            }
+        }
+        return nil
     }
 }
