@@ -49,6 +49,7 @@ public enum Day {
 public struct Subtask: Equatable, Identifiable {
     public let id = UUID()
     public var title: String
+    public var deadline: Deadline?
     public var done: Bool
 
     public init(_ title: String, done: Bool = false) {
@@ -56,7 +57,10 @@ public struct Subtask: Equatable, Identifiable {
         self.done = done
     }
 
-    public var markdown: String { "  - [\(done ? "x" : " ")] " + title }
+    public var markdown: String {
+        let text = "  - [\(done ? "x" : " ")] " + title
+        return text + (deadline.map { "\n    <!-- today: due=\($0.token) -->" } ?? "")
+    }
 }
 
 public enum Quadrant: String, CaseIterable {
@@ -77,6 +81,7 @@ public struct Entry: Equatable, Identifiable {
     public var title: String
     public var time: String?
     public var note: String
+    public var deadline: Deadline?
     public var done: Bool
     public var parked: Bool
     public var subtasks: [Subtask]
@@ -111,6 +116,7 @@ public struct Entry: Equatable, Identifiable {
     // Keep ordinary checklists unchanged. Metadata is separate from editable text.
     var planningFields: [String] {
         var fields: [String] = []
+        if let deadline { fields.append("due=" + deadline.token) }
         if let quadrant { fields.append("q=" + quadrant.rawValue) }
         if isNow && open { fields.append("now") }
         if done, let completionOrder { fields.append("done=\(completionOrder)") }
@@ -219,12 +225,14 @@ public struct Plan: Equatable {
                 out += "\n## \(d)\n" + done.map { entry in
                     // A weekly update can be shared. Keep invitation tokens in the notebook.
                     var summary = entry
+                    summary.deadline = nil
                     summary.quadrant = nil
                     summary.completionOrder = nil
                     let meeting = entry.meeting
                     summary.title = meeting.title
                     summary.note = meeting.note
                     for i in summary.subtasks.indices {
+                        summary.subtasks[i].deadline = nil
                         summary.subtasks[i].title = MeetingText(entry.subtasks[i].title).title
                     }
                     return summary.markdown

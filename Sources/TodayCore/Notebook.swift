@@ -5,7 +5,7 @@ public enum NotebookError: LocalizedError {
     case format(String,Int), conflict, invalid, busy
     public var errorDescription: String? {
         switch self {
-        case .format(let day,let line): return "Check \(day).md, line \(line). Expected a checkbox or a note. Your file was left untouched."
+        case .format(let day,let line): return "Check \(day).md, line \(line). Check the checkbox, note or Today metadata. Your file was left untouched."
         case .conflict: return "Files changed outside Today. Reload before making another change."
         case .invalid: return "Invalid day, time or task. No changes saved."
         case .busy: return "Notebook busy. Please try again."
@@ -22,11 +22,22 @@ public enum Markdown {
         var items: [Entry] = []
         var heading = false
         var hasMetadata = false
+        var afterStep = false
         var hasNow = false
         for (index,line) in text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n").enumerated() {
             let error = NotebookError.format(day, index+1)
             if line.trimmingCharacters(in: .whitespaces).isEmpty { continue }
             if line == "# " + day && items.isEmpty && !heading { heading = true; continue }
+            let stepPrefix = "    <!-- today: due="
+            if line.hasPrefix(stepPrefix), line.hasSuffix(" -->") {
+                guard afterStep, let count = items.last?.subtasks.count, count > 0,
+                      let due = Deadline(token:String(line.dropFirst(stepPrefix.count).dropLast(4))) else { throw error }
+                let i = items.count - 1
+                items[i].subtasks[count-1].deadline = due
+                afterStep = false
+                continue
+            }
+            afterStep = false
             let prefix = "  <!-- today: "
             if line.hasPrefix(prefix), line.hasSuffix(" -->") {
                 guard !items.isEmpty, !hasMetadata else { throw error }
@@ -38,7 +49,9 @@ public enum Markdown {
                 for field in fields {
                     let key = field.prefix { $0 != "=" }
                     guard keys.insert(key).inserted else { throw error }
-                    if field == "now" {
+                    if field.hasPrefix("due="), let due = Deadline(token:String(field.dropFirst(4))) {
+                        items[i].deadline = due
+                    } else if field == "now" {
                         if items[i].open && day != Day.later {
                             guard !hasNow else { throw error }
                             items[i].isNow = true
@@ -64,6 +77,7 @@ public enum Markdown {
                 let title = String(line.dropFirst(8))
                 guard !items.isEmpty, ["  - [ ] ", "  - [x] "].contains(mark),
                       !title.trimmingCharacters(in:.whitespaces).isEmpty else { throw error }
+                afterStep = true
                 items[items.count-1].subtasks.append(Subtask(title, done:mark == "  - [x] "))
                 continue
             }

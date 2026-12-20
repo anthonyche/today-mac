@@ -75,6 +75,7 @@ public struct Capture {
     // in the source zone so reopening it tomorrow won't shift the event.
     public private(set) var datedText: String?
 
+    public private(set) var withoutDeadline: String?
     private static let zones = [
         "uk":"Europe/London", "london":"Europe/London", "英国时间":"Europe/London", "伦敦时间":"Europe/London",
         "et":"America/New_York", "eastern":"America/New_York", "new york":"America/New_York", "美东时间":"America/New_York",
@@ -86,7 +87,7 @@ public struct Capture {
     ]
     private static let identifiers = Dictionary(uniqueKeysWithValues:TimeZone.knownTimeZoneIdentifiers.map { ($0.lowercased(),$0) })
 
-    private static func clock(_ word: String) -> String? {
+    static func clock(_ word: String) -> String? {
         if let t = Day.time(word) { return t }
         guard word.hasSuffix("am") || word.hasSuffix("pm") else { return nil }
         let hour = String(word.dropLast(2))
@@ -114,7 +115,8 @@ public struct Capture {
     }
 
     // A timezone must touch a clock. Plain titles and escaped text stay literal.
-    public init?(_ raw: String, on page: String, today: String, localZone: TimeZone = .current, reference: Date? = nil) {
+    public init?(_ raw: String, on page: String, today: String, localZone: TimeZone = .current, reference: Date? = nil,
+                 parseDeadline: Bool = true) {
         let original = raw.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !original.isEmpty, !original.contains(where:\.isNewline) else { return nil }
         self.day = page
@@ -122,6 +124,18 @@ public struct Capture {
         if original.hasPrefix("\\") && original.count > 1 {
             entry.title = String(original.dropFirst())
             return
+        }
+        if parseDeadline {
+            do {
+                if let input = try Deadline.extract(original,today:today,localZone:localZone,reference:reference),
+                   let capture = Capture(input.title,on:page,today:today,localZone:localZone,
+                                         reference:reference,parseDeadline:false) {
+                    self = capture
+                    withoutDeadline = input.title
+                    entry.deadline = input.deadline
+                    return
+                }
+            } catch { issue = error.localizedDescription; return }
         }
         let meeting = MeetingText(original)
         let spaced = meeting.title
