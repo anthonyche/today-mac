@@ -150,7 +150,7 @@ enum DatePhrase {
 
     /// nil means ordinary text. A recognizable but invalid date must never
     /// become a different appointment, especially when a clock follows it.
-    static func resolve(_ text: String, from base: String) throws -> String? {
+    static func resolve(_ text: String, from base: String, withClock: Bool = false) throws -> String? {
         if let shift = shifts[text] { return Day.offset(base,shift) }
         if let day = weekday(text,from:base) { return day }
         let parts = text.split(separator:" ").map(String.init)
@@ -180,7 +180,8 @@ enum DatePhrase {
             } else { explicit = nil }
             month = m
             number = n
-        } else if text.contains("月"), text.range(of:#"^([0-9]{4}年)?[0-9]{1,2}月[0-9]{1,2}[日号]?$"#,options:.regularExpression) != nil {
+        } else if (text.contains("月") && text.range(of:#"^([0-9]{4}年)?[0-9]{1,2}月[0-9]{1,2}[日号]?$"#,options:.regularExpression) != nil) ||
+                    (withClock && text.contains("/") && text.range(of:#"^[0-9]{1,2}/[0-9]{1,2}$"#,options:.regularExpression) != nil) {
             let values = text.split(whereSeparator:{ !$0.isNumber }).compactMap { Int($0) }
             explicit = values.count == 3 ? values[0] : nil
             month = values[values.count-2]
@@ -194,7 +195,10 @@ enum DatePhrase {
         throw Deadline.InputError.format
     }
 
-    static func takeDay(_ words: inout [String], from base: String, allowEmpty: Bool) throws -> String? {
+    // Restrict M/D to timed appointments so ordinary titles like "Read 1/2"
+    // keep their meaning. Reuse the usual validation and next-occurrence rule.
+    static func takeDay(_ words: inout [String], from base: String, allowEmpty: Bool,
+                        withClock: Bool = false) throws -> String? {
         guard let last = words.last, allowEmpty || words.count > 1 else { return nil }
         if ["later","以后"].contains(clean(last)) { words.removeLast(); return Day.later }
         for length in (1...min(4,words.count)).reversed() {
@@ -204,7 +208,7 @@ enum DatePhrase {
             // a schedule. Require "on", a modifier or a clock for a bare weekday.
             if length == 1, weekdays[tokens[0]] != nil, !allowEmpty,
                words.dropLast().last?.lowercased() != "on" { continue }
-            guard let day = try resolve(tokens.joined(separator:" "),from:base) else { continue }
+            guard let day = try resolve(tokens.joined(separator:" "),from:base,withClock:withClock) else { continue }
             var count = length
             if words.count > length && words[words.count-length-1].lowercased() == "on" { count += 1 }
             guard allowEmpty || words.count > count else { return nil }

@@ -79,6 +79,7 @@ public struct Capture {
     private static let zones = [
         "uk":"Europe/London", "london":"Europe/London", "英国时间":"Europe/London", "伦敦时间":"Europe/London",
         "et":"America/New_York", "eastern":"America/New_York", "new york":"America/New_York", "美东时间":"America/New_York",
+        "newyork":"America/New_York", "nyc":"America/New_York", "纽约时间":"America/New_York",
         "pt":"America/Los_Angeles", "pacific":"America/Los_Angeles", "美西时间":"America/Los_Angeles",
         "ct":"America/Chicago", "central":"America/Chicago", "mt":"America/Denver", "mountain":"America/Denver",
         "beijing":"Asia/Shanghai", "北京时间":"Asia/Shanghai", "中国时间":"Asia/Shanghai", "china":"Asia/Shanghai",
@@ -86,6 +87,36 @@ public struct Capture {
         "utc":"GMT", "gmt":"GMT", "aoe":Deadline.anywhere.identifier
     ]
     private static let identifiers = Dictionary(uniqueKeysWithValues:TimeZone.knownTimeZoneIdentifiers.map { ($0.lowercased(),$0) })
+
+    private static func zone(_ name: String) -> TimeZone? {
+        var key = name.lowercased()
+        if key.hasSuffix(" time") { key.removeLast(5) }
+        if let id = zones[key] { return TimeZone(identifier:id) }
+        guard key.contains("/"), key.first?.isLetter == true, !key.contains(" ") else { return nil }
+        return TimeZone(identifier:identifiers[key] ?? name)
+    }
+
+    private static func looksLikeZone(_ name: String) -> Bool {
+        let key = name.lowercased()
+        return ["cst","ist","bst","pst","est","edt","cdt","mdt","mst","pdt","cet","cest"].contains(key)
+            || key.hasSuffix("时间") || key.hasSuffix(" time")
+            || (key.first?.isLetter == true && key.contains("/") && !key.contains("://"))
+    }
+
+    // In "12/22下午一点半开会（NewYork Time）" the zone follows the
+    // title. Leave ordinary parentheticals such as "(room 2)" untouched.
+    private static func takeZoneSuffix(_ text: inout String) -> (suffix: String, zone: TimeZone?) {
+        let pattern = #"(?i)(?:[(（][^()（）]+[)）]|(?<![a-z])new\s*york\s+time|纽约时间)$"#
+        guard let r = text.range(of:pattern,options:.regularExpression) else { return ("",nil) }
+        let name = text[r].trimmingCharacters(in:CharacterSet(charactersIn:"()（）"))
+            .split(whereSeparator:\.isWhitespace).joined(separator:" ")
+        let shortNames = ["et","pt","ct","mt","utc","gmt","nyc","newyork","new york","uk"]
+        guard looksLikeZone(name) || shortNames.contains(name.lowercased()) else { return ("",nil) }
+        let head = text[..<r.lowerBound].trimmingCharacters(in:.whitespaces)
+        let suffix = String(text.dropFirst(head.count))
+        text = head
+        return (suffix,zone(name))
+    }
 
     static func clock(_ word: String) -> String? {
         if word == "noon" { return "12:00" }
@@ -97,7 +128,7 @@ public struct Capture {
         return String(format:"%02d",h % 12 + (word.hasSuffix("pm") ? 12 : 0)) + t.dropFirst(2)
     }
 
-    // A timezone must touch a clock. Plain titles and escaped text stay literal.
+    // A zone may touch the clock or appear as a final annotation after the title.
     public init?(_ raw: String, on page: String, today: String, localZone: TimeZone = .current, reference: Date? = nil,
                  parseDeadline: Bool = true) {
         let original = raw.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -121,11 +152,16 @@ public struct Capture {
             } catch { issue = error.localizedDescription; return }
         }
         let meeting = MeetingText(original)
+        var schedule = meeting.title
+        let (annotation,annotatedZone) = Self.takeZoneSuffix(&schedule)
+        var unknownZone = !annotation.isEmpty && annotatedZone == nil
         let normalized: String
-        do { normalized = try DatePhrase.clocks(DatePhrase.normalizeAoE(meeting.title)) }
+        do { normalized = try DatePhrase.clocks(DatePhrase.normalizeAoE(schedule)) }
         catch { issue = error.localizedDescription; return }
         let spaced = DatePhrase.separateChineseDay(normalized
-            .replacingOccurrences(of:#"(英国时间|伦敦时间|美东时间|美西时间|北京时间|中国时间)"#,with:" $1 ",options:.regularExpression)
+            // Chinese clocks can run straight into "ET" and then the title.
+            .replacingOccurrences(of:#"(?i)([0-9]{1,2}:[0-9]{2}|[0-9][ap]m)\s*(ET|PT|MT|CT|UTC|GMT)(?=\p{Han}|\s|$)"#,with:"$1 $2 ",options:.regularExpression)
+            .replacingOccurrences(of:#"(英国时间|伦敦时间|美东时间|纽约时间|美西时间|北京时间|中国时间)"#,with:" $1 ",options:.regularExpression)
             .replacingOccurrences(of:#"(?i)\b(time|aoe)\s+at\s+(?=\d|noon\b)"#,with:"$1 ",options:.regularExpression)
         )
         var words = spaced.split(whereSeparator:\.isWhitespace).map(String.init)
@@ -141,15 +177,10 @@ public struct Capture {
         }
         if let i = clocks.last, words.count > 1 || !meeting.links.isEmpty {
             var range = i..<(i+1)
-            let unknown = "Use a time zone like UK time, ET or Asia/Shanghai."
             // Recognize a zone either before or after the clock, longest spelling first.
             for count in [3,2,1] {
                 for candidate in [(i-count)..<i, (i+1)..<(i+1+count)] where candidate.lowerBound >= 0 && candidate.upperBound <= lower.count {
-                    var zone = lower[candidate].joined(separator:" ")
-                    if zone.hasSuffix(" time") { zone.removeLast(5) }
-                    let area = zone.contains("/") && !zone.contains(" ") ? (Self.identifiers[zone] ?? words[candidate.lowerBound]) : nil
-                    if let id = Self.zones[zone] ?? area,
-                       let found = TimeZone(identifier:id) {
+                    if let found = Self.zone(words[candidate].joined(separator:" ")) {
                         source = found
                         range = min(i,candidate.lowerBound)..<max(i+1,candidate.upperBound)
                         break
@@ -157,28 +188,33 @@ public struct Capture {
                 }
                 if source != nil { break }
             }
+            if let annotatedZone {
+                if let source, source != annotatedZone {
+                    issue = "Choose one time zone for this task."
+                    return
+                }
+                source = annotatedZone
+            }
             if source == nil {
                 for n in [i-1,i+1] where lower.indices.contains(n) {
                     let name = lower[n]
-                    if ["cst","ist","bst","pst","est","edt","cdt","mdt","mst","pdt","cet","cest"].contains(name)
-                        || (name.contains("/") && !name.contains("://")) || name.hasSuffix("时间") || name == "time"
+                    if Self.looksLikeZone(name) || name == "time"
                         || (n > i && lower.indices.contains(n+1) && lower[n+1] == "time") {
-                        issue = unknown
-                        return
+                        unknownZone = true
                     }
                 }
             }
             var trailing = Array(words[range.upperBound...])
             let base = source.flatMap { z in reference.map { Moment.dayKey($0,in:z) } } ?? today
             let dateAfter: String?
-            do { dateAfter = try DatePhrase.takeDay(&trailing,from:base,allowEmpty:true) }
+            do { dateAfter = try DatePhrase.takeDay(&trailing,from:base,allowEmpty:true,withClock:true) }
             catch { issue = "Check the date."; return }
             if range.lowerBound > 0 && lower[range.lowerBound-1] == "at" {
                 range = (range.lowerBound-1)..<range.upperBound
             }
             var before = Array(words[..<range.lowerBound])
             let dateBefore: String?
-            do { dateBefore = try DatePhrase.takeDay(&before,from:base,allowEmpty:true) }
+            do { dateBefore = try DatePhrase.takeDay(&before,from:base,allowEmpty:true,withClock:true) }
             catch { issue = "Check the date."; return }
             if source != nil || trailing.isEmpty || before.isEmpty || clocks.count == 1 {
                 guard clocks.count == 1, dateAfter == nil || dateBefore == nil else {
@@ -201,7 +237,8 @@ public struct Capture {
                 }
                 day = dateBefore ?? dateAfter ?? (page == today ? base : page)
                 if day != Day.later && (dateBefore != nil || dateAfter != nil || day != page || source == Deadline.anywhere) {
-                    datedText = meeting.attachingLinks(to:(before + trailing + [day] + Array(words[range])).joined(separator:" "))
+                    let dated = (before + trailing + [day] + Array(words[range])).joined(separator:" ")
+                    datedText = meeting.attachingLinks(to:dated + annotation)
                 }
                 words = before + trailing
                 clock = Self.clock(lower[i])
@@ -220,7 +257,7 @@ public struct Capture {
             entry.title = meeting.attachingLinks(to:plain.joined(separator:" "))
             return
         }
-        let title = meeting.attachingLinks(to:words.joined(separator:" "))
+        let title = meeting.attachingLinks(to:words.joined(separator:" ") + (annotatedZone == nil ? annotation : ""))
         if title.isEmpty { issue = "Include a task title." }
         entry = Entry(title,time:clock)
         if day == Day.later {
@@ -230,7 +267,8 @@ public struct Capture {
         do {
             let origin = try Moment.resolve(day:day,time:clock,in:source ?? localZone)
             let local = Moment(origin.start,in:localZone)
-            if source != nil { preview = origin.label + "  →  " + local.label }
+            if let source { preview = source == localZone ? local.label : origin.label + "  →  " + local.label }
+            else if unknownZone { preview = "Unrecognized zone · Using local time · " + local.label }
             day = local.day
             entry.time = local.time
             moment = local
