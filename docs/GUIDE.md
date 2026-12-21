@@ -37,6 +37,7 @@ Use the same deadline phrases on tasks and subtasks. In `Call Jo tomorrow 3pm UK
 
 - **Weekdays.** `due Friday`, `due this Friday` and `by Fri` use the first Friday on or after today. `next Friday` always looks strictly ahead. On a Friday that means seven days later. For a plan without a time, write `on Friday`. This keeps titles like `Black Friday` intact.
 - **Dates.** Try `tomorrow`, `tmrw`, `day after tomorrow`, `in a week`, `Jan 10th`, `10 Jan 2027` or `2027-01-10`. A month and day without a year use the next occurrence, including today.
+- **Local time.** `Call 12/22 1:30pm` means December 22 at 13:30 in your Mac’s time zone. Add `(New York Time)` to convert from Eastern time. If Today doesn’t recognize a zone like `(Example Time)`, it keeps the label in the title and shows the local time it will use. Press Return to save. Calendar still asks for confirmation.
 - **Clocks.** Use `noon`, `3pm`, `3:30 p.m.` or `15:30`. For appointments, put `UK time`, `ET`, `PT`, `UTC`, `北京时间` or a name such as `Asia/Tokyo` next to the clock. Relative dates use the specified time zone. Deadlines support local time and AoE.
 - **Uncertain dates.** Today doesn’t assign a time to “afternoon” or pick a day for “next week”. Use a date alone or specify a time. Start a task with a backslash to keep the wording as written.
 
