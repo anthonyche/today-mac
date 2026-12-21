@@ -53,6 +53,8 @@ Give a subtask its own date with `Check references due next Friday`. Leave the o
 - Use **… → Set deadline…** on any task or subtask. Click the flag to edit or remove it.
 - Put the deadline last. In `Write the abstract tomorrow due Jan 10`, tomorrow is the day you plan to work on it. Jan 10 is the day it’s due. A deadline leaves **Now** and **Matrix** priorities alone.
 - Deadlines use local time unless you specify [Anywhere on Earth (AoE)](https://www.ieee802.org/16/aoe.html), a fixed UTC−12 offset. Today keeps the original AoE date and time and shows the equivalent on your Mac. The countdown uses local calendar days.
+- In New York, `due Jan 10 AoE` includes the full day and expires at 07:00 on Jan 11. An explicit `due Jan 10 23:59 AoE` expires one minute earlier. In July, 23:59 AoE is 07:59 the following morning.
+- For a scheduled task, type `Call Jo Jan 10 23:59 AoE`. Today converts the time and offers to add it to Calendar. You can also write `AoE time` or `(AoE)`.
 - A date alone includes the whole day in the chosen zone. Add a time for an exact cutoff. A deadline by itself never requests Calendar access or sends a notification.
 
 ## Keep your list in sight
