@@ -96,6 +96,7 @@ struct CheckPreferences {
         checkWindow(defaults)
         checkDeadlines(defaults)
         checkAoE(defaults)
+        checkLocalAppointments(defaults)
         checkNaturalInput(defaults)
     }
 
@@ -219,6 +220,37 @@ struct CheckPreferences {
         m.offerStepCalendar(m.todayEntries[0].subtasks.last!,under:id)
         precondition(m.offer?.moment.time == "10:00" && calendar.requests == 0 && calendar.saved.isEmpty)
         print("PASS  Only scheduled clocks produce Calendar offers, with independent deadlines and links")
+    }
+
+    static func checkLocalAppointments(_ defaults: UserDefaults) {
+        let calendar = FakeCalendar()
+        let m = Model(book:nil,now:"2026-12-21",defaults:defaults,calendar:calendar)
+        m.localZone = { TimeZone(identifier:"America/Los_Angeles")! }
+        m.reference = { ISO8601DateFormatter().date(from:"2026-12-21T18:00:00Z")! }
+        let text = "12/22下午一点半开会"
+        m.input = text + "（Atlantis Time）"
+        m.add()
+        let item = m.plan.pages["2026-12-22"]!.last!
+        precondition(item.title == "开会（Atlantis Time）" && item.time == "13:30")
+        precondition(m.input.isEmpty && m.offer?.moment.time == "13:30")
+        m.skipCalendar()
+        m.input = "Plans"
+        m.add()
+        let parent = m.todayEntries.last!
+        for (zone,time) in [("（NewYork Time）","10:30"),("","13:30"),("（Atlantis Time）","13:30")] {
+            m.beginStep(parent.id)
+            m.stepText = text + zone
+            m.saveStep()
+            let step = m.plan.entry(parent.id)!.subtasks.last!
+            precondition(m.offer?.moment.day == "2026-12-22" && m.offer?.moment.time == time)
+            let start = m.offer!.moment.start
+            m.skipCalendar()
+            m.offerStepCalendar(step,under:parent.id)
+            precondition(m.offer?.moment.start == start)
+            m.skipCalendar()
+        }
+        precondition(calendar.requests == 0 && calendar.saved.isEmpty)
+        print("PASS  Local fallback saves tasks and steps without writing to Calendar")
     }
 
     static func checkAoE(_ defaults: UserDefaults) {
