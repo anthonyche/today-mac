@@ -190,6 +190,74 @@ final class TodayTests: TestCase {
         XCTAssertEqual(Capture("Write due today AoE",on:now,today:now,localZone:ny,reference:early)?.entry.deadline?.day,old)
     }
 
+    func testAoEClocks() throws {
+        let utc = ISO8601DateFormatter()
+        let instant = utc.date(from:"2027-01-11T11:59:00Z")!
+        for phrase in ["Jan 10 23:59 AoE","Jan 10 23:59 AoE time","Jan 10 at 11:59 p.m. (AoE)",
+                       "Jan 10 AoE time at 23:59","Jan 10 23:59 Anywhere on Earth","1月10日23:59 AoE时间"] {
+            let timed = ny("Submit " + phrase)
+            XCTAssertNil(timed.issue)
+            XCTAssertEqual(timed.entry.title,"Submit")
+            XCTAssertEqual(timed.moment?.start,instant)
+            XCTAssertEqual(timed.day,"2027-01-11")
+            XCTAssertEqual(timed.entry.time,"06:59")
+            XCTAssertTrue(timed.preview?.contains("23:59 AoE") == true)
+            XCTAssertNil(timed.entry.deadline)
+            let due = ny("Submit due " + phrase)
+            XCTAssertNil(due.issue)
+            XCTAssertEqual(due.entry.deadline,try Deadline(day:"2027-01-10",time:"23:59",aoe:true))
+            XCTAssertNil(due.moment)
+            XCTAssertEqual(due.day,now)
+        }
+        XCTAssertEqual(ny("提交 1月10日23:59 AoE时间截止").entry.deadline?.aoe,true)
+        XCTAssertEqual(ny("提交 1月10日 AoE时间 23:59截止").entry.deadline,
+                       try Deadline(day:"2027-01-10",time:"23:59",aoe:true))
+        XCTAssertEqual(ny("Submit due AoE time Jan 10 23:59").entry.deadline?.time,"23:59")
+        XCTAssertEqual(ny("Call 3pm AoE time").entry.time,"22:00")
+        XCTAssertEqual(ny("Call at 23:59 AoE",at:"2026-12-19T09:00:00Z").moment?.start,
+                       utc.date(from:"2026-12-19T11:59:00Z"))
+        XCTAssertEqual(ny("Call today 23:59 AoE",at:"2026-12-19T12:00:00Z").day,"2026-12-20")
+        XCTAssertTrue(ny("Call 3pm AoE ET").issue != nil)
+        XCTAssertTrue(ny("Call UTC 3pm AoE").issue != nil)
+        XCTAssertEqual(ny("Read about AoE time").entry.title,"Read about AoE time")
+        XCTAssertNil(ny(#"\Keep 23:59 AoE"#).moment)
+    }
+
+    func testAoETransitions() throws {
+        let utc = ISO8601DateFormatter()
+        let eastern = TimeZone(identifier:"America/New_York")!
+        // The US offset changes during the AoE day, including two local 01:30s in November.
+        for (day,clock,localDay,localClock,zulu) in [
+            ("2027-03-13","18:59","2027-03-14","01:59","06:59"),
+            ("2027-03-13","19:00","2027-03-14","03:00","07:00"),
+            ("2027-11-06","17:30","2027-11-07","01:30","05:30"),
+            ("2027-11-06","18:30","2027-11-07","01:30","06:30"),
+            ("2027-12-31","23:59","2028-01-01","06:59","11:59")
+        ] {
+            let cutoff = utc.date(from:localDay+"T"+zulu+":00Z")!
+            let d = try Deadline(day:day,time:clock,aoe:true)
+            let status = try d.status(at:cutoff.addingTimeInterval(-1),in:eastern)
+            XCTAssertEqual(status.localDay,localDay)
+            XCTAssertEqual(status.localTime,localClock)
+            XCTAssertEqual(status.cutoff,cutoff)
+            XCTAssertEqual(status.tone,.near)
+            XCTAssertEqual(try d.status(at:cutoff,in:eastern).tone,.late)
+            XCTAssertEqual(ny("Check " + day + " " + clock + " AoE").moment?.start,cutoff)
+        }
+        let dayOnly = ny("Submit due Jan 10 (AoE)").entry.deadline!
+        let boundary = utc.date(from:"2027-01-11T12:00:00Z")!
+        for (id,lastMinute) in [("America/New_York","06:59"),("Europe/London","11:59"),
+                                ("Asia/Shanghai","19:59"),("Asia/Kathmandu","17:44")] {
+            let zone = TimeZone(identifier:id)!
+            let v = try dayOnly.status(at:boundary.addingTimeInterval(-1),in:zone)
+            XCTAssertEqual(v.cutoff,boundary)
+            XCTAssertEqual(v.localTime,lastMinute)
+            XCTAssertEqual(v.days,0)
+            XCTAssertEqual(v.tone,.near)
+            XCTAssertEqual(try dayOnly.status(at:boundary,in:zone).tone,.late)
+        }
+    }
+
     func testDeadlineBoundaries() throws {
         let ny = TimeZone(identifier:"America/New_York")!
         let utc = ISO8601DateFormatter()
