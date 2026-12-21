@@ -29,6 +29,8 @@ struct Check {
             ("Literal titles and conflicting dates", t.testLiteralAndInvalidPhrases),
             ("Deadlines in English and Chinese", t.testDeadlineCapture),
             ("AoE, year boundaries and local conversion", t.testAnywhereOnEarth),
+            ("AoE appointments and deadline phrases", t.testAoEClocks),
+            ("AoE through DST changes, year rollover and the last minute", t.testAoETransitions),
             ("Countdowns, DST and overdue states", t.testDeadlineBoundaries),
             ("Task and step deadlines in Markdown", t.testDeadlineNotebook),
             ("Priority metadata, reload and export", t.testPriorityMetadata),

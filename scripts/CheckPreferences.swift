@@ -95,6 +95,7 @@ struct CheckPreferences {
         checkPlanning(defaults)
         checkWindow(defaults)
         checkDeadlines(defaults)
+        checkAoE(defaults)
         checkNaturalInput(defaults)
     }
 
@@ -218,6 +219,38 @@ struct CheckPreferences {
         m.offerStepCalendar(m.todayEntries[0].subtasks.last!,under:id)
         precondition(m.offer?.moment.time == "10:00" && calendar.requests == 0 && calendar.saved.isEmpty)
         print("PASS  Only scheduled clocks produce Calendar offers, with independent deadlines and links")
+    }
+
+    static func checkAoE(_ defaults: UserDefaults) {
+        let calendar = FakeCalendar()
+        let m = Model(book:nil,now:"2026-12-19",defaults:defaults,calendar:calendar)
+        m.localZone = { TimeZone(identifier:"America/New_York")! }
+        m.reference = { ISO8601DateFormatter().date(from:"2026-12-19T09:00:00Z")! }
+        m.input = "Paper due Jan 10 23:59 (AoE)"
+        m.add()
+        let paper = m.todayEntries[0]
+        m.beginStep(paper.id)
+        m.stepText = "Review due Jan 10 23:59 AoE time"
+        m.saveStep()
+        let step = m.todayEntries[0].subtasks[0]
+        precondition(step.deadline == paper.deadline && m.offer == nil)
+        precondition(m.status(step.deadline!)?.localTime == "06:59")
+        m.stepText = "Call today 23:59 AoE time"
+        m.saveStep()
+        let call = m.todayEntries[0].subtasks[1]
+        let instant = ISO8601DateFormatter().date(from:"2026-12-19T11:59:00Z")!
+        precondition(m.offer?.moment.start == instant && m.offer?.moment.time == "06:59")
+        m.skipCalendar()
+        m.reference = { ISO8601DateFormatter().date(from:"2026-12-19T15:00:00Z")! }
+        m.offerStepCalendar(call,under:paper.id)
+        precondition(m.offer?.moment.start == instant)
+        m.skipCalendar()
+        m.input = "Call Jan 10 23:59 AoE"
+        m.add()
+        precondition(m.offer?.moment.start == m.status(paper.deadline!)?.cutoff)
+        precondition(m.offer?.moment.day == "2027-01-11" && m.offer?.moment.time == "06:59")
+        precondition(calendar.requests == 0 && calendar.saved.isEmpty)
+        print("PASS  AoE on tasks and steps, reopening after AoE midnight and Calendar consent")
     }
 
     static func checkWindow(_ defaults: UserDefaults) {
