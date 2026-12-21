@@ -475,11 +475,63 @@ final class TodayTests: TestCase {
         XCTAssertEqual(ny("Coffee 8:30am Asia/Kolkata").entry.time,"22:00")
         XCTAssertEqual(ny("UK time discussion").entry.title,"UK time discussion")
         XCTAssertNil(ny("\\Call Jo UK time 3pm").moment)
-        XCTAssertTrue(ny("Call Jo 3pm CST").issue != nil)
-        XCTAssertTrue(ny("Call Jo Bogus/Zone 3pm").issue != nil)
         XCTAssertTrue(ny("Call Jo later UK time 3pm").issue != nil)
         XCTAssertTrue(ny("Call Jo 2026-02-30 UK time 3pm").issue != nil)
         XCTAssertTrue(ny("Call Jo 3pm 4pm").issue != nil)
+    }
+
+    func testLocalAppointments() {
+        let west = TimeZone(identifier:"America/Los_Angeles")!
+        func pacific(_ s: String) -> Capture { Capture(s,on:now,today:now,localZone:west)! }
+        let text = "12/22下午一点半开会"
+        let local = pacific(text)
+        XCTAssertNil(local.issue)
+        XCTAssertNil(local.preview)
+        XCTAssertEqual(local.day,"2026-12-22")
+        XCTAssertEqual(local.entry.time,"13:30")
+        XCTAssertEqual(local.entry.title,"开会")
+        XCTAssertEqual(local.moment?.start,ISO8601DateFormatter().date(from:"2026-12-22T21:30:00Z"))
+        for suffix in ["（NewYork Time）"," (new YORK time)","（纽约时间）","(ET)"," (America/New_York)",
+                       " New York Time","NewYork Time","纽约时间"] {
+            let v = pacific(text + suffix)
+            XCTAssertNil(v.issue)
+            XCTAssertEqual(v.day,"2026-12-22")
+            XCTAssertEqual(v.entry.title,"开会")
+            XCTAssertEqual(v.entry.time,"10:30")
+            XCTAssertEqual(v.moment?.start,ISO8601DateFormatter().date(from:"2026-12-22T18:30:00Z"))
+            XCTAssertEqual(pacific(v.datedText!).moment,v.moment)
+            XCTAssertEqual(ny(text + suffix).entry.time,"13:30")
+        }
+        XCTAssertEqual(pacific("Call 12/22 1:30 pm NewYork Time").entry.time,"10:30")
+        XCTAssertEqual(pacific("Call 1:30 pm (NewYork Time)").entry.time,"10:30")
+        let compact = pacific("12/22下午1:30ET开会")
+        XCTAssertEqual(compact.entry.title,"开会")
+        XCTAssertEqual(compact.moment,pacific(text + "（NewYork Time）").moment)
+        XCTAssertEqual(pacific(compact.datedText!).moment,compact.moment)
+        XCTAssertEqual(pacific("7/22下午一点半开会（NewYork Time）").moment?.start,
+                       ISO8601DateFormatter().date(from:"2027-07-22T17:30:00Z"))
+        XCTAssertEqual(ny("Call 3pm on 1/2").day,"2027-01-02")
+        XCTAssertEqual(ny("Call 2/29 3pm").day,"2028-02-29")
+        XCTAssertTrue(ny("Call 2/30 3pm").issue != nil)
+        XCTAssertTrue(ny("Call 3pm UK time (ET)").issue != nil)
+        XCTAssertEqual(ny("Read 1/2").entry.title,"Read 1/2")
+        XCTAssertEqual(ny("Read (NewYork Time)").entry.title,"Read (NewYork Time)")
+        XCTAssertEqual(ny("Meet 3pm (Room 2)").entry.title,"Meet (Room 2)")
+        XCTAssertEqual(ny("\\" + text).entry.title,text)
+        let unknown = pacific(text + "（Atlantis Time）")
+        XCTAssertEqual(unknown.moment,local.moment)
+        XCTAssertEqual(unknown.entry.title,"开会（Atlantis Time）")
+        XCTAssertNil(unknown.issue)
+        XCTAssertTrue(unknown.preview?.contains("local time") == true)
+        XCTAssertEqual(pacific(unknown.datedText!).moment,local.moment)
+        for (input,marker) in [("Call Jo 3pm CST","CST"),("Call Jo Bogus/Zone 3pm","Bogus/Zone"),
+                               ("Call Jo 3pm Atlantis time","Atlantis time")] {
+            let v = ny(input)
+            XCTAssertNil(v.issue)
+            XCTAssertTrue(v.entry.title.contains(marker))
+            XCTAssertTrue(v.preview?.contains("local time") == true)
+            XCTAssertEqual(v.moment,ny("Call Jo 3pm").moment)
+        }
     }
 
     func testRollover() {
