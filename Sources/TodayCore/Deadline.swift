@@ -95,19 +95,23 @@ public struct Deadline: Equatable {
         #"(?i)(?:^|\s)(due|deadline|ddl|by)(?:\s*[:：]\s*|\s+)|(?:截至|截止)(?:日期|时间)?(?:到|于)?[：:]?\s*(?=.)"#)
     private static let suffix = try! NSRegularExpression(pattern:
         #"(?i)(?:[0-9]{4}-[0-9]{2}-[0-9]{2}|"# + DatePhrase.cnDay +
-        #")\s*(?:(?:[0-9]{1,2}:[0-9]{2}|[0-9]{1,2}(?::[0-9]{2})?\s*[ap]m)\s*)?(?:aoe\s*)?(?:截止|截至)[。.]?$"#)
+        #")\s*(?:aoe\s*)?(?:(?:[0-9]{1,2}:[0-9]{2}|[0-9]{1,2}(?::[0-9]{2})?\s*[ap]m)\s*)?(?:aoe\s*)?(?:截止|截至)[。.]?$"#)
 
     private static let beforeClock = try! NSRegularExpression(pattern:
         "(?:" + DatePhrase.cnDay + #")?\s*(?:[0-9]{1,2}:[0-9]{2})\s*(?:之)?前"#)
-    private static func normalizeEnd(_ tail: String) -> String {
-        tail.replacingOccurrences(of:#"(?i)\b(?:the\s+)?end\s+of\s+(?:the\s+)?day\b"#,
-                                  with:"eod",options:.regularExpression)
+    private static func normalizeTail(_ tail: String) -> String {
+        let text = DatePhrase.normalizeAoE(tail).replacingOccurrences(
+            of:#"(?i)\b(?:the\s+)?end\s+of\s+(?:the\s+)?day\b"#,with:"eod",options:.regularExpression)
+        // Resolve relative dates in AoE even when the zone precedes the clock.
+        var words = text.split(whereSeparator:\.isWhitespace)
+        guard let i = words.firstIndex(of:"AoE"), i+1 < words.count else { return text }
+        words.append(words.remove(at:i))
+        return words.joined(separator:" ")
     }
 
     private static func parse(_ tail: String, today: String, localZone: TimeZone,
                               reference: Date?) throws -> Deadline {
         let normalized = try DatePhrase.clocks(tail)
-            .replacingOccurrences(of:#"(?i)(?<=[0-9日号])aoe\b"#,with:" aoe",options:.regularExpression)
         var parts = DatePhrase.separateChineseDay(normalized).split(whereSeparator:\.isWhitespace)
             .map { DatePhrase.clean(String($0)) }
         let aoe = parts.last == "aoe"
@@ -158,7 +162,7 @@ public struct Deadline: Equatable {
             if cue == "deadline", !text[r].contains(":"), !text[r].contains("："),
                let word = text[..<r.lowerBound].split(whereSeparator:\.isWhitespace).last,
                ["the","a","my","our","that","your","new"].contains(word.lowercased()) { continue }
-            let tail = normalizeEnd(String(text[r.upperBound...]))
+            let tail = normalizeTail(String(text[r.upperBound...]))
             var words = try DatePhrase.clocks(tail).split(whereSeparator:\.isWhitespace).map { DatePhrase.clean(String($0)) }
             if words.first == "by" || words.first == "on" || words.first == "at" { words.removeFirst() }
             guard let first = words.first else { continue }
@@ -204,12 +208,12 @@ public struct Deadline: Equatable {
             }
         }
         if text.hasSuffix("截止") || text.hasSuffix("截至") || text.hasSuffix("截止。") || text.hasSuffix("截止.") {
-            let normalized = try DatePhrase.clocks(text)
+            let normalized = try DatePhrase.clocks(DatePhrase.normalizeAoE(text))
             if let match = suffix.firstMatch(in:normalized,range:NSRange(normalized.startIndex...,in:normalized)),
                let r = Range(match.range,in:normalized) {
                 let tail = String(normalized[r].trimmingCharacters(in:CharacterSet(charactersIn:".。")).dropLast(2))
                 return try finish(String(normalized[..<r.lowerBound]),
-                                  parse(tail,today:today,localZone:localZone,reference:reference))
+                                  parse(normalizeTail(tail),today:today,localZone:localZone,reference:reference))
             }
         }
         return nil

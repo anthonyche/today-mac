@@ -35,6 +35,20 @@ enum DatePhrase {
         word.lowercased().trimmingCharacters(in:CharacterSet(charactersIn:",.，。"))
     }
 
+    // Share the same zone spellings for appointment clocks and due dates.
+    // Only normalize parsing candidates. Plain and escaped titles stay literal.
+    private static let aoeName = #"(?:aoe(?:\s+time|\s*时间)?|anywhere\s+on\s+earth)"#
+    private static let aoeToken = try! NSRegularExpression(pattern:
+        #"(?i)(?:[(（]\s*"# + aoeName + #"\s*[)）]|(?<![a-z_/])"# + aoeName +
+        #")[.,，。]?(?=$|\s|截止|截至|[0-9]{1,2}:)"#)
+
+    static func normalizeAoE(_ text: String) -> String {
+        guard text.localizedCaseInsensitiveContains("aoe") || text.localizedCaseInsensitiveContains("anywhere")
+            else { return text }
+        return aoeToken.stringByReplacingMatches(in:text,range:NSRange(text.startIndex...,in:text),
+                                                  withTemplate:" AoE ")
+    }
+
     static func startsNamedDate(_ words: [String]) -> Bool {
         guard let first = words.first else { return false }
         if ["next","this"].contains(first) { return words.count > 1 && weekdays[words[1]] != nil }

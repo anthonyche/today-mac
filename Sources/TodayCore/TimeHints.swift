@@ -36,7 +36,7 @@ public struct Moment: Equatable {
         let cal = Self.calendar(zone)
         let c = cal.dateComponents([.hour,.minute],from:instant)
         time = String(format:"%02d:%02d",c.hour!,c.minute!)
-        let place = zone.identifier == "GMT" ? "UTC" :
+        let place = zone == Deadline.anywhere ? "AoE" : zone.identifier == "GMT" ? "UTC" :
             String(zone.identifier.split(separator:"/").last ?? "").replacingOccurrences(of:"_",with:" ")
         let f = DateFormatter()
         f.locale = Locale(identifier:"en_US_POSIX")
@@ -83,7 +83,7 @@ public struct Capture {
         "ct":"America/Chicago", "central":"America/Chicago", "mt":"America/Denver", "mountain":"America/Denver",
         "beijing":"Asia/Shanghai", "北京时间":"Asia/Shanghai", "中国时间":"Asia/Shanghai", "china":"Asia/Shanghai",
         "tokyo":"Asia/Tokyo", "japan":"Asia/Tokyo", "hong kong":"Asia/Hong_Kong", "singapore":"Asia/Singapore",
-        "utc":"GMT", "gmt":"GMT"
+        "utc":"GMT", "gmt":"GMT", "aoe":Deadline.anywhere.identifier
     ]
     private static let identifiers = Dictionary(uniqueKeysWithValues:TimeZone.knownTimeZoneIdentifiers.map { ($0.lowercased(),$0) })
 
@@ -122,11 +122,11 @@ public struct Capture {
         }
         let meeting = MeetingText(original)
         let normalized: String
-        do { normalized = try DatePhrase.clocks(meeting.title) }
+        do { normalized = try DatePhrase.clocks(DatePhrase.normalizeAoE(meeting.title)) }
         catch { issue = error.localizedDescription; return }
         let spaced = DatePhrase.separateChineseDay(normalized
             .replacingOccurrences(of:#"(英国时间|伦敦时间|美东时间|美西时间|北京时间|中国时间)"#,with:" $1 ",options:.regularExpression)
-            .replacingOccurrences(of:#"(?i)\btime\s+at\s+(?=\d)"#,with:"time ",options:.regularExpression)
+            .replacingOccurrences(of:#"(?i)\b(time|aoe)\s+at\s+(?=\d|noon\b)"#,with:"$1 ",options:.regularExpression)
         )
         var words = spaced.split(whereSeparator:\.isWhitespace).map(String.init)
         var source: TimeZone?
@@ -189,8 +189,10 @@ public struct Capture {
                     issue = "Check the date."
                     return
                 }
-                if source != nil && (before + trailing).contains(where:{ token in
+                if (before + trailing).contains(where:{ token in
                     let key = token.lowercased()
+                    if key == "aoe" { return true }
+                    guard source != nil else { return false }
                     return ["et","pt","mt","ct","utc","gmt"].contains(key) ||
                            (Self.identifiers[key] != nil && key.contains("/"))
                 }) {
@@ -198,7 +200,7 @@ public struct Capture {
                     return
                 }
                 day = dateBefore ?? dateAfter ?? (page == today ? base : page)
-                if day != Day.later && (dateBefore != nil || dateAfter != nil || day != page) {
+                if day != Day.later && (dateBefore != nil || dateAfter != nil || day != page || source == Deadline.anywhere) {
                     datedText = meeting.attachingLinks(to:(before + trailing + [day] + Array(words[range])).joined(separator:" "))
                 }
                 words = before + trailing
